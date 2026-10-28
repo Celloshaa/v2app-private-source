@@ -770,6 +770,7 @@ public sealed class SlipNetManager
 
     private async Task EmitStageAsync(string stage)
     {
+        Logging.SaveLog($"SlipNet stage={stage}");
         if (_updateFunc is not null)
         {
             await _updateFunc(false, $"SlipNet stage={stage}{Environment.NewLine}");

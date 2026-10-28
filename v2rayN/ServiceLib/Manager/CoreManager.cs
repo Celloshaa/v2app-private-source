@@ -205,6 +205,7 @@ public class CoreManager
                 await UpdateFunc(true, bridgeConfig.Msg);
                 return;
             }
+            Logging.SaveLog("SlipNet stage=starting_xray");
             await UpdateFunc(false, $"SlipNet stage=starting_xray{Environment.NewLine}");
         }
         else
@@ -234,6 +235,7 @@ public class CoreManager
 
         if (isSlipNet)
         {
+            Logging.SaveLog("SlipNet stage=active");
             await UpdateFunc(false, $"SlipNet stage=active{Environment.NewLine}");
         }
 
