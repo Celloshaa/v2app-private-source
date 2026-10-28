@@ -130,6 +130,36 @@ public sealed class ConnectionLabManager
             return (false, $"Could not connect: {node.Remarks} → {strategy.StrategyName}");
         }
 
+        var localPort = candidateConfig.Inbound
+            .FirstOrDefault(item => item.Protocol == nameof(EInboundProtocol.socks))?.LocalPort
+            ?? AppManager.Instance.GetLocalPort(EInboundProtocol.socks);
+        using (var readinessCts = new CancellationTokenSource(PairTimeout))
+        {
+            try
+            {
+                if (!await WaitForSocksPortAsync(localPort, readinessCts.Token))
+                {
+                    await CoreManager.Instance.CoreStop();
+                    await RestorePreviousAsync(wasRunning, previousNode, previousStrategy);
+                    return (false, $"Could not connect: {node.Remarks} → {strategy.StrategyName}; SOCKS endpoint did not become ready.");
+                }
+
+                var ping = await ProbeQuickPingAsync(candidateConfig, localPort, readinessCts.Token);
+                if (ping <= 0)
+                {
+                    await CoreManager.Instance.CoreStop();
+                    await RestorePreviousAsync(wasRunning, previousNode, previousStrategy);
+                    return (false, $"Could not connect: {node.Remarks} → {strategy.StrategyName}; validated egress did not become ready.");
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                await CoreManager.Instance.CoreStop();
+                await RestorePreviousAsync(wasRunning, previousNode, previousStrategy);
+                return (false, $"Could not connect: {node.Remarks} → {strategy.StrategyName}; readiness timed out.");
+            }
+        }
+
         if (strategy.HasDirectSettings)
         {
             ApplyDirectSettings(config, strategy);
@@ -160,22 +190,6 @@ public sealed class ConnectionLabManager
             : (true, $"Connected: {node.Remarks} → {strategy.StrategyName}");
     }
 
-    public async Task<(bool Success, string Message)> ConnectBestAsync()
-    {
-        var best = _results.Values
-            .Where(x => x.Status == BypassTestStatus.Pass)
-            .OrderBy(x => x.ElapsedMs)
-            .ThenByDescending(x => x.TestedAtUtc)
-            .FirstOrDefault();
-
-        if (best is null)
-        {
-            return (false, "No PASS result is available yet. Run Test all connections first.");
-        }
-
-        return await ConnectPairAsync(best.NodeId, best.StrategyId);
-    }
-
     public async Task StopAsync()
     {
         await CoreManager.Instance.CoreStop();
@@ -193,16 +207,6 @@ public sealed class ConnectionLabManager
         var completedCount = 0;
         var cancelled = false;
         var restored = wasRunning;
-
-        foreach (var pair in pairs)
-        {
-            progress?.Report(new ConnectionLabProgressUpdate(
-                pair.Node.IndexId,
-                pair.Strategy.StrategyId,
-                ConnectionLabProgressState.Testing,
-                0,
-                pairs.Count));
-        }
 
         try
         {
@@ -237,16 +241,40 @@ public sealed class ConnectionLabManager
                     probeTarget)
                 : Task.CompletedTask;
 
+            // Direct and Zapret measurements are both isolated. Direct uses an isolated core;
+            // Zapret uses W2 source-port-owned relays/filters. Run them in separate phases so the
+            // packet-filter phase cannot contaminate Direct measurements, while preserving any
+            // user connection that was already running.
+            await directTask;
+
+            foreach (var wave in zapretWaves)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await RunZapretWaveAsync(
+                    wave,
+                    pairs.Count,
+                    runResults,
+                    () => Volatile.Read(ref completedCount),
+                    () => Interlocked.Increment(ref completedCount),
+                    cancellationToken,
+                    progress,
+                    probeTarget);
+            }
+
             if (wasRunning)
             {
-                foreach (var pair in zapretWaves.SelectMany(wave => wave).Concat(exclusivePairs))
+                foreach (var pair in exclusivePairs)
                 {
                     var result = CreateResult(
                         pair.Node,
                         pair.Strategy,
                         BypassTestStatus.Error,
                         0,
-                        "Active connection preserved: this shared-state condition needs W2 per-flow isolation before it can be tested without changing the running route.");
+                        "Active connection preserved: this condition cannot run in an isolated worker without changing the running route.",
+                        ConnectionLabResultStage.IsolationGuard,
+                        ConnectionLabFailureCategory.Isolation,
+                        "This condition cannot be isolated while the active route is preserved.",
+                        probeTarget);
                     _results[result.PairKey] = result;
                     runResults[result.PairKey] = result;
                     var completed = Interlocked.Increment(ref completedCount);
@@ -258,28 +286,9 @@ public sealed class ConnectionLabManager
                         pairs.Count,
                         result));
                 }
-
-                await directTask;
             }
             else
             {
-                // Avoid contaminating isolated Direct measurements with a shared packet filter.
-                await directTask;
-
-                foreach (var wave in zapretWaves)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    await RunZapretWaveAsync(
-                        wave,
-                        pairs.Count,
-                        runResults,
-                        () => Volatile.Read(ref completedCount),
-                        () => Interlocked.Increment(ref completedCount),
-                        cancellationToken,
-                        progress,
-                        probeTarget);
-                }
-
                 foreach (var pair in exclusivePairs)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -430,19 +439,29 @@ public sealed class ConnectionLabManager
         IProgress<ConnectionLabProgressUpdate>? progress,
         ConnectionLabProbeTarget probeTarget)
     {
-        var ports = AllocateParallelTestPorts(wave.Count);
-        var tasks = wave.Select((pair, index) => RunParallelPairAsync(
-            pair.Node,
-            pair.Strategy,
-            ports[index],
-            totalCount,
-            runResults,
-            getCompleted,
-            incrementCompleted,
-            cancellationToken,
-            progress,
-            probeTarget));
-        await Task.WhenAll(tasks);
+        var leases = AllocateParallelTestPortLeases(wave.Count);
+        try
+        {
+            var tasks = wave.Select((pair, index) => RunParallelPairAsync(
+                pair.Node,
+                pair.Strategy,
+                leases[index],
+                totalCount,
+                runResults,
+                getCompleted,
+                incrementCompleted,
+                cancellationToken,
+                progress,
+                probeTarget));
+            await Task.WhenAll(tasks);
+        }
+        finally
+        {
+            foreach (var lease in leases)
+            {
+                lease.Dispose();
+            }
+        }
     }
 
     private static async Task RunZapretWaveAsync(
@@ -455,126 +474,232 @@ public sealed class ConnectionLabManager
         IProgress<ConnectionLabProgressUpdate>? progress,
         ConnectionLabProbeTarget probeTarget)
     {
-        var strategy = wave[0].Strategy;
-        var profileId = strategy.EffectiveBypassProfileId;
-        foreach (var pair in wave)
+        var plans = new List<ZapretWavePlan>(wave.Count);
+        try
         {
-            progress?.Report(new ConnectionLabProgressUpdate(
-                pair.Node.IndexId,
-                pair.Strategy.StrategyId,
-                ConnectionLabProgressState.Testing,
-                getCompleted(),
-                totalCount,
-                Stage: "Starting Zapret2 batch"));
-        }
-
-        var start = await Zapret2Manager.Instance.StartForNodesAsync(
-            wave.Select(pair => pair.Node).ToList(),
-            profileId);
-
-        if (!start.Success)
-        {
-            // DNS/port-specific batch construction can fail for only part of a wave. Fall back to
-            // the proven per-pair path so one problematic destination cannot poison other results.
-            if (start.Message.Contains("could not resolve", StringComparison.OrdinalIgnoreCase)
-                || start.Message.Contains("same effective destination port", StringComparison.OrdinalIgnoreCase))
+            foreach (var pair in wave)
             {
-                foreach (var pair in wave)
+                cancellationToken.ThrowIfCancellationRequested();
+                progress?.Report(new ConnectionLabProgressUpdate(
+                    pair.Node.IndexId,
+                    pair.Strategy.StrategyId,
+                    ConnectionLabProgressState.Testing,
+                    getCompleted(),
+                    totalCount,
+                    Stage: "Preparing per-flow Zapret2 isolation"));
+
+                if (!Zapret2ProfileManager.Instance.TryGetProfile(pair.Strategy.EffectiveBypassProfileId, out var profile))
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    void ReportFallbackStage(string stage)
-                        => progress?.Report(new ConnectionLabProgressUpdate(
-                            pair.Node.IndexId,
-                            pair.Strategy.StrategyId,
-                            ConnectionLabProgressState.Testing,
-                            getCompleted(),
-                            totalCount,
-                            Stage: stage));
-                    var result = await RunPairCoreAsync(
-                        pair.Node,
-                        pair.Strategy,
-                        cancellationToken,
-                        probeTarget,
-                        ReportFallbackStage);
-                    Instance._results[result.PairKey] = result;
-                    runResults[result.PairKey] = result;
-                    var completed = incrementCompleted();
-                    progress?.Report(new ConnectionLabProgressUpdate(
-                        pair.Node.IndexId,
-                        pair.Strategy.StrategyId,
-                        ConnectionLabProgressState.Completed,
-                        completed,
-                        totalCount,
-                        result));
+                    CompletePreparationError(pair, "Selected Zapret2 profile no longer exists.");
+                    continue;
+                }
+
+                var remoteAddress = await ResolveZapretRemoteAddressAsync(pair.Node, profile, cancellationToken);
+                if (remoteAddress is null)
+                {
+                    CompletePreparationError(pair, $"No {profile.AddressFamily} destination could be resolved for the selected node.");
+                    continue;
+                }
+
+                var capacity = await EstimateZapretProbeFlowCapacityAsync(probeTarget, cancellationToken);
+                Zapret2FlowRelay? relay = null;
+                try
+                {
+                    var remotePort = profile.PortMode == "fixed" ? profile.FixedPort : pair.Node.Port;
+                    relay = Zapret2FlowRelay.Reserve(remoteAddress, remotePort, capacity);
+                    var relayNode = Zapret2RelayNodeBuilder.Build(pair.Node, relay.ListenPort);
+                    var optimizationStrategy = Zapret2OptimizationCatalog.FromProfile(profile);
+                    var filterNode = JsonUtils.DeepCopy(pair.Node)
+                        ?? throw new InvalidOperationException("Could not clone profile for Zapret2 filter ownership.");
+                    filterNode.Port = remotePort;
+                    var prepared = Zapret2Manager.Instance.PrepareOptimizationSession(
+                        filterNode,
+                        optimizationStrategy,
+                        remoteAddress,
+                        relay.SourcePorts);
+                    if (prepared.Pending is null)
+                    {
+                        await relay.DisposeAsync();
+                        relay = null;
+                        CompletePreparationError(pair, prepared.Message);
+                        continue;
+                    }
+
+                    plans.Add(new ZapretWavePlan(pair.Node, pair.Strategy, relay, relayNode, prepared.Pending));
+                }
+                catch (Exception ex)
+                {
+                    if (relay is not null)
+                    {
+                        await relay.DisposeAsync();
+                    }
+                    CompletePreparationError(pair, $"Per-flow Zapret2 preparation failed ({ex.GetType().Name}).");
+                }
+            }
+
+            if (plans.Count == 0)
+            {
+                return;
+            }
+
+            var batch = await Zapret2Manager.Instance.StartOptimizationSessionsAsync(
+                plans.Select(plan => plan.Pending).ToList(),
+                cancellationToken);
+            if (batch.Sessions.Count != plans.Count)
+            {
+                foreach (var plan in plans)
+                {
+                    CompletePreparationError((plan.Node, plan.Strategy), $"Per-flow Zapret2 batch could not start: {batch.Message}");
                 }
                 return;
             }
 
-            foreach (var pair in wave)
+            var sessions = batch.Sessions.ToList();
+            try
             {
-                var result = CreateResult(
-                    pair.Node,
-                    pair.Strategy,
-                    BypassTestStatus.Error,
-                    1,
-                    $"Smart Test setup error: Zapret2 batch could not start: {start.Message}");
-                Instance._results[result.PairKey] = result;
-                runResults[result.PairKey] = result;
-                var completed = incrementCompleted();
-                progress?.Report(new ConnectionLabProgressUpdate(
-                    pair.Node.IndexId,
-                    pair.Strategy.StrategyId,
-                    ConnectionLabProgressState.Completed,
-                    completed,
-                    totalCount,
-                    result));
-            }
-            return;
-        }
+                foreach (var plan in plans)
+                {
+                    plan.Relay.Start();
+                }
 
-        try
-        {
-            await RunParallelWaveAsync(
-                wave,
-                totalCount,
-                runResults,
-                getCompleted,
-                incrementCompleted,
-                cancellationToken,
-                progress,
-                probeTarget);
+                await RunParallelWaveAsync(
+                    plans.Select(plan => (plan.RelayNode, plan.Strategy)).ToList(),
+                    totalCount,
+                    runResults,
+                    getCompleted,
+                    incrementCompleted,
+                    cancellationToken,
+                    progress,
+                    probeTarget);
+            }
+            finally
+            {
+                var stop = await Zapret2Manager.Instance.StopOptimizationSessionsAsync(sessions);
+                if (!stop.Success)
+                {
+                    Logging.SaveLog($"Per-flow Zapret2 batch cleanup warning: {stop.Message}");
+                }
+            }
         }
         finally
         {
-            var stop = await Zapret2Manager.Instance.StopAsync();
-            if (!stop.Success)
+            foreach (var plan in plans)
             {
-                Logging.SaveLog($"Zapret2 batch cleanup warning: {stop.Message}");
+                await plan.Relay.DisposeAsync();
             }
+        }
+
+        void CompletePreparationError(
+            (ProfileItem Node, ConnectionLabStrategyItem Strategy) pair,
+            string evidence)
+        {
+            var result = CreateResult(
+                pair.Node,
+                pair.Strategy,
+                BypassTestStatus.Error,
+                0,
+                $"Smart Test setup error: {evidence}",
+                ConnectionLabResultStage.Preparation,
+                ConnectionLabFailureCategory.Setup,
+                evidence,
+                probeTarget);
+            Instance._results[result.PairKey] = result;
+            runResults[result.PairKey] = result;
+            var completed = incrementCompleted();
+            progress?.Report(new ConnectionLabProgressUpdate(
+                pair.Node.IndexId,
+                pair.Strategy.StrategyId,
+                ConnectionLabProgressState.Completed,
+                completed,
+                totalCount,
+                result));
         }
     }
 
-    private static IReadOnlyList<int> AllocateParallelTestPorts(int count)
+    private static async Task<IPAddress?> ResolveZapretRemoteAddressAsync(
+        ProfileItem node,
+        Zapret2ProfileDefinition profile,
+        CancellationToken cancellationToken)
     {
-        var ports = new List<int>(count);
-        var next = Math.Max(1024, AppManager.Instance.GetLocalPort(EInboundProtocol.speedtest) + 64);
-        for (var i = 0; i < count; i++)
+        IReadOnlyList<IPAddress> addresses;
+        if (IPAddress.TryParse(node.Address, out var parsed))
         {
-            var port = Utils.GetFreePort(next);
-            while (ports.Contains(port))
-            {
-                port = Utils.GetFreePort(port + 1);
-            }
-            ports.Add(port);
-            next = port + 1;
+            addresses = [parsed];
         }
-        return ports;
+        else
+        {
+            addresses = await Dns.GetHostAddressesAsync(node.Address).WaitAsync(cancellationToken);
+        }
+
+        return profile.AddressFamily switch
+        {
+            "ipv4" => addresses.FirstOrDefault(address => address.AddressFamily == AddressFamily.InterNetwork),
+            "ipv6" => addresses.FirstOrDefault(address => address.AddressFamily == AddressFamily.InterNetworkV6),
+            _ => addresses.FirstOrDefault(address => address.AddressFamily == AddressFamily.InterNetwork)
+                ?? addresses.FirstOrDefault(address => address.AddressFamily == AddressFamily.InterNetworkV6)
+        };
+    }
+
+    private static async Task<int> EstimateZapretProbeFlowCapacityAsync(
+        ConnectionLabProbeTarget probeTarget,
+        CancellationToken cancellationToken)
+    {
+        if (probeTarget == ConnectionLabProbeTarget.Normal)
+        {
+            return 6; // two HTTP probes plus startup/reconnect headroom
+        }
+
+        var targets = ParseCloudflareTunnelTargets(
+            AppManager.Instance.Config.SpeedTestItem.CloudflareTunnelTestTargets);
+        var resolvedEndpointCount = 0;
+        foreach (var target in targets)
+        {
+            var addresses = await Dns.GetHostAddressesAsync(target.Host).WaitAsync(cancellationToken);
+            resolvedEndpointCount += addresses.Count(address =>
+                address.AddressFamily is AddressFamily.InterNetwork or AddressFamily.InterNetworkV6);
+        }
+
+        // Each Cloudflare endpoint is probed twice. Keep four additional owned sockets for core
+        // reconnect/startup behavior; this scales with the user-configured target set rather than
+        // imposing a fixed strategy/test cap.
+        return Math.Max(6, (resolvedEndpointCount * 2) + 4);
+    }
+
+    private sealed record ZapretWavePlan(
+        ProfileItem Node,
+        ConnectionLabStrategyItem Strategy,
+        Zapret2FlowRelay Relay,
+        ProfileItem RelayNode,
+        Zapret2PendingTestSession Pending);
+
+    private static IReadOnlyList<OwnedLocalPortLease> AllocateParallelTestPortLeases(int count)
+    {
+        var leases = new List<OwnedLocalPortLease>(count);
+        var next = Math.Max(1024, AppManager.Instance.GetLocalPort(EInboundProtocol.speedtest) + 64);
+        try
+        {
+            for (var i = 0; i < count; i++)
+            {
+                var lease = OwnedLocalPortLease.ReservePreferred(next);
+                leases.Add(lease);
+                next = Math.Min(65535, lease.Port + 1);
+            }
+            return leases;
+        }
+        catch
+        {
+            foreach (var lease in leases)
+            {
+                lease.Dispose();
+            }
+            throw;
+        }
     }
 
     private static async Task RunParallelPairAsync(
         ProfileItem node,
         ConnectionLabStrategyItem strategy,
-        int localPort,
+        OwnedLocalPortLease localPortLease,
         int totalCount,
         ConcurrentDictionary<string, ConnectionLabPairResult> runResults,
         Func<int> getCompleted,
@@ -594,10 +719,11 @@ public sealed class ConnectionLabManager
 
         ReportStage(strategy.IsDirect ? "Checking isolated Direct route" : "Preparing isolated Zapret route");
 
+        localPortLease.ReleaseForHandoff();
         var result = await RunParallelPairCoreAsync(
             node,
             strategy,
-            localPort,
+            localPortLease.Port,
             cancellationToken,
             probeTarget,
             ReportStage);
@@ -630,7 +756,9 @@ public sealed class ConnectionLabManager
             if (strategy.IsDirect && await Zapret2Manager.ActiveFilterMayCaptureAsync(node))
             {
                 return CreateResult(node, strategy, BypassTestStatus.Error, stopwatch.ElapsedMilliseconds,
-                    "Direct test is contaminated by the active Zapret2 destination filter. W2 per-flow isolation is required before this condition can be measured truthfully without changing the running connection.");
+                    "Direct test is contaminated by the active Zapret2 destination filter. W2 per-flow isolation is required before this condition can be measured truthfully without changing the running connection.",
+                    ConnectionLabResultStage.IsolationGuard, ConnectionLabFailureCategory.Isolation,
+                    "An active packet filter overlaps this Direct measurement.", probeTarget);
             }
 
             reportStage?.Invoke("Building isolated core configuration");
@@ -641,7 +769,9 @@ public sealed class ConnectionLabManager
             if (processService is null or { HasExited: true })
             {
                 return CreateResult(node, strategy, BypassTestStatus.Error, stopwatch.ElapsedMilliseconds,
-                    "Smart Test harness error: isolated core did not reach running state.");
+                    "Smart Test harness error: isolated core did not reach running state.",
+                    ConnectionLabResultStage.CoreStartup, ConnectionLabFailureCategory.CoreStartup,
+                    "Isolated core did not reach running state.", probeTarget);
             }
 
             reportStage?.Invoke("Waiting for isolated SOCKS endpoint");
@@ -653,13 +783,17 @@ public sealed class ConnectionLabManager
                     if (!await WaitForSocksPortAsync(localPort, readyCts.Token))
                     {
                         return CreateResult(node, strategy, BypassTestStatus.Error, stopwatch.ElapsedMilliseconds,
-                            "Smart Test harness error: isolated SOCKS port did not become ready.");
+                            "Smart Test harness error: isolated SOCKS port did not become ready.",
+                            ConnectionLabResultStage.SocksReadiness, ConnectionLabFailureCategory.SocksReadiness,
+                            "Isolated SOCKS endpoint did not become ready.", probeTarget);
                     }
                 }
                 catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                 {
                     return CreateResult(node, strategy, BypassTestStatus.Error, stopwatch.ElapsedMilliseconds,
-                        "Smart Test harness error: isolated SOCKS port did not become ready within 5 seconds.");
+                        "Smart Test harness error: isolated SOCKS port did not become ready within 5 seconds.",
+                        ConnectionLabResultStage.SocksReadiness, ConnectionLabFailureCategory.Timeout,
+                        "Isolated SOCKS endpoint did not become ready within 5 seconds.", probeTarget);
                 }
             }
 
@@ -667,20 +801,20 @@ public sealed class ConnectionLabManager
             // spent behind the serialized config-build gate is local setup time, not evidence that
             // the route itself is dead.
             reportStage?.Invoke(probeTarget == ConnectionLabProbeTarget.CloudflareTunnel
-                ? "Probing Cloudflare edge · TCP 7844 + TLS"
+                ? "Probing Cloudflare edge · TCP 7844 · HTTP/2 TLS"
                 : "Probing Normal egress");
             using var pairCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             pairCts.CancelAfter(PairTimeout);
             var probe = await ProbeTargetAsync(testConfig, localPort, probeTarget, pairCts.Token);
             cancellationToken.ThrowIfCancellationRequested();
-            return probe.ElapsedMs > 0
-                ? CreateResult(node, strategy, BypassTestStatus.Pass, probe.ElapsedMs, probe.Evidence)
-                : CreateResult(node, strategy, probe.FailureStatus, stopwatch.ElapsedMilliseconds, probe.Evidence);
+            return CreateProbeResult(node, strategy, probe, stopwatch.ElapsedMilliseconds, probeTarget);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             return CreateResult(node, strategy, BypassTestStatus.Timeout, stopwatch.ElapsedMilliseconds,
-                "No ping response within 5 seconds.");
+                "No ping response within 5 seconds.",
+                GetProbeStage(probeTarget), ConnectionLabFailureCategory.Timeout,
+                "No response within the 5 s route budget.", probeTarget);
         }
         catch (OperationCanceledException)
         {
@@ -690,7 +824,9 @@ public sealed class ConnectionLabManager
         {
             Logging.SaveLog($"Connection Lab parallel node={node.IndexId} strategy={strategy.StrategyId}", ex);
             return CreateResult(node, strategy, BypassTestStatus.Error, stopwatch.ElapsedMilliseconds,
-                $"Smart Test harness error ({ex.GetType().Name}).");
+                $"Smart Test harness error ({ex.GetType().Name}).",
+                ConnectionLabResultStage.Runtime, ConnectionLabFailureCategory.Runtime,
+                $"Local test runtime failed ({ex.GetType().Name}).", probeTarget);
         }
         finally
         {
@@ -748,7 +884,9 @@ public sealed class ConnectionLabManager
             if (!context.Success)
             {
                 return CreateResult(node, strategy, BypassTestStatus.Error, stopwatch.ElapsedMilliseconds,
-                    "Smart Test setup error: configuration validation failed.");
+                    "Smart Test setup error: configuration validation failed.",
+                    ConnectionLabResultStage.Configuration, ConnectionLabFailureCategory.Configuration,
+                    "Configuration validation failed.", probeTarget);
             }
 
             reportStage?.Invoke("Starting core");
@@ -761,7 +899,9 @@ public sealed class ConnectionLabManager
             if (!CoreManager.Instance.IsRunning)
             {
                 return CreateResult(node, strategy, BypassTestStatus.Error, stopwatch.ElapsedMilliseconds,
-                    "Smart Test harness error: core did not reach running state.");
+                    "Smart Test harness error: core did not reach running state.",
+                    ConnectionLabResultStage.CoreStartup, ConnectionLabFailureCategory.CoreStartup,
+                    "Core did not reach running state.", probeTarget);
             }
 
             var port = AppManager.Instance.GetLocalPort(EInboundProtocol.socks);
@@ -774,33 +914,37 @@ public sealed class ConnectionLabManager
                     if (!await WaitForSocksPortAsync(port, readyCts.Token))
                     {
                         return CreateResult(node, strategy, BypassTestStatus.Error, stopwatch.ElapsedMilliseconds,
-                            "Smart Test harness error: SOCKS port did not become ready.");
+                            "Smart Test harness error: SOCKS port did not become ready.",
+                            ConnectionLabResultStage.SocksReadiness, ConnectionLabFailureCategory.SocksReadiness,
+                            "SOCKS endpoint did not become ready.", probeTarget);
                     }
                 }
                 catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                 {
                     return CreateResult(node, strategy, BypassTestStatus.Error, stopwatch.ElapsedMilliseconds,
-                        "Smart Test harness error: SOCKS port did not become ready within 5 seconds.");
+                        "Smart Test harness error: SOCKS port did not become ready within 5 seconds.",
+                        ConnectionLabResultStage.SocksReadiness, ConnectionLabFailureCategory.Timeout,
+                        "SOCKS endpoint did not become ready within 5 seconds.", probeTarget);
                 }
             }
 
             // Shared/Zapret startup is local harness setup. Apply the five-second route budget
             // only after the core and its SOCKS endpoint are ready, matching isolated Direct.
             reportStage?.Invoke(probeTarget == ConnectionLabProbeTarget.CloudflareTunnel
-                ? "Probing Cloudflare edge · TCP 7844 + TLS"
+                ? "Probing Cloudflare edge · TCP 7844 · HTTP/2 TLS"
                 : "Probing Normal egress");
             using var pairCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             pairCts.CancelAfter(PairTimeout);
             var probe = await ProbeTargetAsync(testConfig, port, probeTarget, pairCts.Token);
             cancellationToken.ThrowIfCancellationRequested();
-            return probe.ElapsedMs > 0
-                ? CreateResult(node, strategy, BypassTestStatus.Pass, probe.ElapsedMs, probe.Evidence)
-                : CreateResult(node, strategy, probe.FailureStatus, stopwatch.ElapsedMilliseconds, probe.Evidence);
+            return CreateProbeResult(node, strategy, probe, stopwatch.ElapsedMilliseconds, probeTarget);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             return CreateResult(node, strategy, BypassTestStatus.Timeout, stopwatch.ElapsedMilliseconds,
-                "No ping response within 5 seconds.");
+                "No ping response within 5 seconds.",
+                GetProbeStage(probeTarget), ConnectionLabFailureCategory.Timeout,
+                "No response within the 5 s route budget.", probeTarget);
         }
         catch (OperationCanceledException)
         {
@@ -810,7 +954,9 @@ public sealed class ConnectionLabManager
         {
             Logging.SaveLog($"Connection Lab node={node.IndexId} strategy={strategy.StrategyId}", ex);
             return CreateResult(node, strategy, BypassTestStatus.Error, stopwatch.ElapsedMilliseconds,
-                $"Smart Test harness error ({ex.GetType().Name}).");
+                $"Smart Test harness error ({ex.GetType().Name}).",
+                ConnectionLabResultStage.Runtime, ConnectionLabFailureCategory.Runtime,
+                $"Local test runtime failed ({ex.GetType().Name}).", probeTarget);
         }
         finally
         {
@@ -818,7 +964,7 @@ public sealed class ConnectionLabManager
         }
     }
 
-    private static async Task<(int ElapsedMs, string Evidence, BypassTestStatus FailureStatus)> ProbeTargetAsync(
+    private static async Task<ProbeOutcome> ProbeTargetAsync(
         Config config,
         int port,
         ConnectionLabProbeTarget probeTarget,
@@ -828,8 +974,10 @@ public sealed class ConnectionLabManager
         {
             var pingMs = await ProbeQuickPingAsync(config, port, cancellationToken);
             return pingMs > 0
-                ? (pingMs, "Normal real ping succeeded through isolated local SOCKS.", BypassTestStatus.Fail)
-                : (0, "Normal real ping produced no usable HTTP response through isolated local SOCKS.", BypassTestStatus.Fail);
+                ? new ProbeOutcome(pingMs, "Normal real ping succeeded through isolated local SOCKS.", BypassTestStatus.Fail,
+                    "Connection verified now", ConnectionLabFailureCategory.None)
+                : new ProbeOutcome(0, "Normal real ping produced no usable HTTP response through isolated local SOCKS.", BypassTestStatus.Fail,
+                    "No usable HTTP response through isolated local SOCKS.", ConnectionLabFailureCategory.Egress);
         }
 
         return await ProbeCloudflareTunnelAsync(config, port, cancellationToken);
@@ -850,7 +998,7 @@ public sealed class ConnectionLabManager
         return await ConnectionHandler.GetRealPingTime(proxy, config.SpeedTestItem.SpeedPingTestUrl, cancellationToken);
     }
 
-    private static async Task<(int ElapsedMs, string Evidence, BypassTestStatus FailureStatus)> ProbeCloudflareTunnelAsync(
+    private static async Task<ProbeOutcome> ProbeCloudflareTunnelAsync(
         Config config,
         int socksPort,
         CancellationToken cancellationToken)
@@ -862,7 +1010,8 @@ public sealed class ConnectionLabManager
         }
         catch (FormatException ex)
         {
-            return (0, $"Cloudflare Tunnel Test settings error: {ex.Message}", BypassTestStatus.Error);
+            return new ProbeOutcome(0, $"Cloudflare Tunnel Test settings error: {ex.Message}", BypassTestStatus.Error,
+                $"Cloudflare target settings are invalid: {ex.Message}", ConnectionLabFailureCategory.Settings);
         }
 
         var endpoints = new List<(string Host, int Port, IPAddress Address)>();
@@ -877,7 +1026,8 @@ public sealed class ConnectionLabManager
 
         if (endpoints.Count == 0)
         {
-            return (0, "Configured Cloudflare Tunnel targets resolved to no usable IP endpoints.", BypassTestStatus.Fail);
+            return new ProbeOutcome(0, "Configured Cloudflare Tunnel targets resolved to no usable IP endpoints.", BypassTestStatus.Fail,
+                "Configured Cloudflare targets resolved to no usable IP endpoints.", ConnectionLabFailureCategory.Network);
         }
 
         var tasks = endpoints.Select(endpoint =>
@@ -886,14 +1036,18 @@ public sealed class ConnectionLabManager
         var passed = measurements.Where(x => x.ElapsedMs > 0).ToList();
         if (passed.Count == 0)
         {
-            return (0, $"Cloudflare Tunnel transport failed for all {measurements.Length} resolved endpoints from {targets.Count} configured targets.", BypassTestStatus.Fail);
+            return new ProbeOutcome(0, $"Cloudflare Tunnel transport failed for all {measurements.Length} resolved endpoints from {targets.Count} configured targets.", BypassTestStatus.Fail,
+                "No configured Cloudflare TCP/HTTP2 TLS edge completed validation.", ConnectionLabFailureCategory.Egress);
         }
 
         var fastest = passed.Min(x => x.ElapsedMs);
         var targetsReached = passed.Select(x => $"{x.Host}:{x.Port}").Distinct(StringComparer.OrdinalIgnoreCase).Count();
-        return (fastest,
-            $"Cloudflare Tunnel transport reached {passed.Count}/{measurements.Length} resolved endpoints across {targetsReached}/{targets.Count} configured targets; fastest {fastest} ms. Concrete edge IP + configured target SNI was used so RouteOnly can be measured without destination re-resolution.",
-            BypassTestStatus.Fail);
+        return new ProbeOutcome(
+            fastest,
+            $"Cloudflare Tunnel TCP/HTTP2 TLS edge reached {passed.Count}/{measurements.Length} resolved endpoints across {targetsReached}/{targets.Count} configured targets; fastest {fastest} ms. Concrete edge IP was used with cloudflared HTTP/2 SNI h2.cftunnel.com; QUIC/UDP is not measured by this test.",
+            BypassTestStatus.Fail,
+            "Fastest successful Cloudflare TCP/HTTP2 TLS edge verified now",
+            ConnectionLabFailureCategory.None);
     }
 
     internal static IReadOnlyList<(string Host, int Port)> ParseCloudflareTunnelTargets(string value)
@@ -996,43 +1150,22 @@ public sealed class ConnectionLabManager
             return 0;
         }
 
-        var sawExpectedCloudflareCertificate = false;
-        using var tls = new System.Net.Security.SslStream(stream, false, (_, certificate, _, _) =>
-        {
-            if (certificate is null)
-            {
-                return false;
-            }
+        using var tls = new System.Net.Security.SslStream(
+            stream,
+            false,
+            (_, certificate, chain, sslPolicyErrors) =>
+                CloudflareTunnelTlsTrust.Validate(certificate, chain, sslPolicyErrors));
 
-            using var certificate2 = System.Security.Cryptography.X509Certificates.X509CertificateLoader
-                .LoadCertificate(certificate.GetRawCertData());
-            var now = DateTime.UtcNow;
-            sawExpectedCloudflareCertificate =
-                certificate2.Subject.Contains("CloudFlare Origin Certificate", StringComparison.OrdinalIgnoreCase)
-                && certificate2.Issuer.Contains("CloudFlare Origin SSL", StringComparison.OrdinalIgnoreCase)
-                && certificate2.NotBefore.ToUniversalTime() <= now
-                && certificate2.NotAfter.ToUniversalTime() >= now;
-            return sawExpectedCloudflareCertificate;
-        });
-
-        try
+        await tls.AuthenticateAsClientAsync(new System.Net.Security.SslClientAuthenticationOptions
         {
-            await tls.AuthenticateAsClientAsync(new System.Net.Security.SslClientAuthenticationOptions
-            {
-                TargetHost = host,
-                EnabledSslProtocols = System.Security.Authentication.SslProtocols.Tls12
-                    | System.Security.Authentication.SslProtocols.Tls13,
-                CertificateRevocationCheckMode =
-                    System.Security.Cryptography.X509Certificates.X509RevocationMode.NoCheck
-            }, cancellationToken);
-        }
-        catch (System.Security.Authentication.AuthenticationException) when (sawExpectedCloudflareCertificate)
-        {
-            // Reaching the authenticated Cloudflare connector boundary is sufficient for this
-            // transport-path measurement. V2App never copies Developer connector credentials.
-        }
+            TargetHost = CloudflareTunnelTlsTrust.Http2ServerName,
+            EnabledSslProtocols = System.Security.Authentication.SslProtocols.Tls12
+                | System.Security.Authentication.SslProtocols.Tls13,
+            CertificateRevocationCheckMode =
+                System.Security.Cryptography.X509Certificates.X509RevocationMode.NoCheck
+        }, cancellationToken);
 
-        return sawExpectedCloudflareCertificate ? (int)Math.Max(1, stopwatch.ElapsedMilliseconds) : 0;
+        return (int)Math.Max(1, stopwatch.ElapsedMilliseconds);
     }
 
     private static async Task<bool> ReadSocksConnectReplyAsync(
@@ -1150,6 +1283,10 @@ public sealed class ConnectionLabManager
                     Status = result?.Status,
                     ElapsedMs = result?.ElapsedMs,
                     Evidence = result?.Evidence ?? "Not tested",
+                    ResultStage = result?.ResultStage ?? ConnectionLabResultStage.NotTested,
+                    FailureCategory = result?.FailureCategory ?? ConnectionLabFailureCategory.None,
+                    Reason = result?.Reason ?? "Run Normal or Cloudflare Test",
+                    ProbeTarget = result?.ProbeTarget,
                     TestedAtUtc = result?.TestedAtUtc,
                     IsBest = passed is not null && result?.PairKey == passed.PairKey
                 };
@@ -1329,12 +1466,48 @@ public sealed class ConnectionLabManager
         return network.IsNullOrEmpty() ? "unknown" : network;
     }
 
+    private static ConnectionLabPairResult CreateProbeResult(
+        ProfileItem node,
+        ConnectionLabStrategyItem strategy,
+        ProbeOutcome probe,
+        long failureElapsedMs,
+        ConnectionLabProbeTarget probeTarget)
+    {
+        var passed = probe.ElapsedMs > 0;
+        return CreateResult(
+            node,
+            strategy,
+            passed ? BypassTestStatus.Pass : probe.FailureStatus,
+            passed ? probe.ElapsedMs : failureElapsedMs,
+            probe.Evidence,
+            GetProbeStage(probeTarget),
+            passed ? ConnectionLabFailureCategory.None : probe.FailureCategory,
+            probe.Reason,
+            probeTarget);
+    }
+
+    private static ConnectionLabResultStage GetProbeStage(ConnectionLabProbeTarget probeTarget)
+        => probeTarget == ConnectionLabProbeTarget.CloudflareTunnel
+            ? ConnectionLabResultStage.CloudflareHttp2Tls
+            : ConnectionLabResultStage.NormalEgress;
+
+    private readonly record struct ProbeOutcome(
+        int ElapsedMs,
+        string Evidence,
+        BypassTestStatus FailureStatus,
+        string Reason,
+        ConnectionLabFailureCategory FailureCategory);
+
     private static ConnectionLabPairResult CreateResult(
         ProfileItem node,
         ConnectionLabStrategyItem strategy,
         BypassTestStatus status,
         long elapsedMs,
-        string evidence)
+        string evidence,
+        ConnectionLabResultStage resultStage,
+        ConnectionLabFailureCategory failureCategory,
+        string reason,
+        ConnectionLabProbeTarget? probeTarget)
     {
         return new ConnectionLabPairResult(
             node.IndexId,
@@ -1344,6 +1517,11 @@ public sealed class ConnectionLabManager
             status,
             elapsedMs,
             evidence,
-            DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow,
+            resultStage,
+            failureCategory,
+            reason,
+            probeTarget);
     }
+
 }

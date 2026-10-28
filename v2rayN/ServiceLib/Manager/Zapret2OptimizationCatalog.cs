@@ -146,13 +146,16 @@ public static class Zapret2OptimizationCatalog
     public static Zapret2OptimizationStrategy FromProfile(Zapret2ProfileDefinition profile)
     {
         ArgumentNullException.ThrowIfNull(profile);
+        var luaDesync = profile.LuaDesync.Count > 0
+            ? profile.LuaDesync
+            : [$"tcpseg:pos={profile.Positions}:ip_id={profile.IpId}:repeats={profile.Repeats}"];
         return new(
             profile.Id,
             profile.Name,
-            "profile-tcpseg",
+            profile.LuaDesync.Count > 0 ? "profile-chain" : "profile-tcpseg",
             profile.Payload,
             profile.L7,
-            [$"tcpseg:pos={profile.Positions}:ip_id={profile.IpId}:repeats={profile.Repeats}"],
+            luaDesync,
             $"Persisted Zapret2 profile {profile.Id}");
     }
 

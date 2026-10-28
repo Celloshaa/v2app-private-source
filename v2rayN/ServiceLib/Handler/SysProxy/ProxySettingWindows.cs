@@ -1,3 +1,4 @@
+using Microsoft.Win32;
 using static ServiceLib.Handler.SysProxy.ProxySettingWindows.InternetConnectionOption;
 
 namespace ServiceLib.Handler.SysProxy;
@@ -6,6 +7,51 @@ namespace ServiceLib.Handler.SysProxy;
 public static class ProxySettingWindows
 {
     private const string _regPath = @"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
+
+    public sealed record ProxySnapshot(
+        int? ProxyEnable,
+        string? ProxyServer,
+        string? ProxyOverride,
+        string? AutoConfigUrl);
+
+    public static ProxySnapshot CaptureSnapshot()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(_regPath, writable: false);
+        var proxyEnableValue = key?.GetValue("ProxyEnable");
+        int? proxyEnable = proxyEnableValue is null ? null : Convert.ToInt32(proxyEnableValue);
+        return new ProxySnapshot(
+            proxyEnable,
+            key?.GetValue("ProxyServer")?.ToString(),
+            key?.GetValue("ProxyOverride")?.ToString(),
+            key?.GetValue("AutoConfigURL")?.ToString());
+    }
+
+    public static bool RestoreSnapshot(ProxySnapshot snapshot)
+    {
+        using var key = Registry.CurrentUser.CreateSubKey(_regPath, writable: true);
+        if (key is null)
+        {
+            return false;
+        }
+
+        RestoreValue(key, "ProxyEnable", snapshot.ProxyEnable, RegistryValueKind.DWord);
+        RestoreValue(key, "ProxyServer", snapshot.ProxyServer, RegistryValueKind.String);
+        RestoreValue(key, "ProxyOverride", snapshot.ProxyOverride, RegistryValueKind.String);
+        RestoreValue(key, "AutoConfigURL", snapshot.AutoConfigUrl, RegistryValueKind.String);
+        _ = NativeMethods.InternetSetOption(nint.Zero, InternetOption.INTERNET_OPTION_SETTINGS_CHANGED, nint.Zero, 0);
+        _ = NativeMethods.InternetSetOption(nint.Zero, InternetOption.INTERNET_OPTION_REFRESH, nint.Zero, 0);
+        return true;
+    }
+
+    private static void RestoreValue(RegistryKey key, string name, object? value, RegistryValueKind kind)
+    {
+        if (value is null)
+        {
+            key.DeleteValue(name, false);
+            return;
+        }
+        key.SetValue(name, value, kind);
+    }
 
     private static bool SetProxyFallback(string? strProxy, string? exceptions, int type)
     {

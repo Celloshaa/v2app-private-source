@@ -63,7 +63,6 @@
                             TextWrapping="Wrap" />
                         <WrapPanel Margin="0,0,0,10">
                             <Button x:Name="btnTestAllConnections" MinWidth="170" Margin="0,0,8,6" Content="Test all connections" Style="{StaticResource DefButton}" />
-                            <Button x:Name="btnConnectBest" MinWidth="130" Margin="0,0,8,6" Content="Connect best" Style="{StaticResource DefButton}" />
                             <Button x:Name="btnStopConnection" MinWidth="100" Margin="0,0,8,6" Content="Stop" Style="{StaticResource DefButton}" />
                             <Button x:Name="btnCancelMatrix" MinWidth="100" Margin="0,0,8,6" Content="Cancel test" Style="{StaticResource DefButton}" />
                         </WrapPanel>
@@ -229,6 +228,7 @@
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
 
                                 <TextBlock Grid.Row="0" Margin="0,6" VerticalAlignment="Center" Text="Name" />
@@ -271,12 +271,24 @@
                                     ItemsSource="{Binding InterfaceNames}"
                                     SelectedItem="{Binding SelectedProfile.InterfaceName}" />
 
-                                <TextBlock
+                                <TextBlock Grid.Row="10" Margin="0,6" VerticalAlignment="Top" Text="Lua desync chain" />
+                                <TextBox
+                                    x:Name="txtLuaDesync"
                                     Grid.Row="10"
+                                    Grid.Column="1"
+                                    MinHeight="90"
+                                    Margin="4"
+                                    AcceptsReturn="True"
+                                    Text="{Binding SelectedProfile.LuaDesyncText, UpdateSourceTrigger=PropertyChanged}"
+                                    TextWrapping="NoWrap"
+                                    VerticalScrollBarVisibility="Auto" />
+
+                                <TextBlock
+                                    Grid.Row="11"
                                     Grid.ColumnSpan="2"
                                     Margin="0,10,0,0"
                                     Opacity="0.72"
-                                    Text="Default scope is exact destination of the selected node. Choose “all” only when you intentionally want the profile to affect every matching destination on the selected port."
+                                    Text="One vetted Zapret2 operation per line. Supported families: tcpseg, multisplit, multidisorder, fake_default_tls and drop. Arbitrary Lua/code is rejected. Default scope is the exact node destination; choose all only intentionally."
                                     TextWrapping="Wrap" />
                             </Grid>
 
@@ -291,70 +303,7 @@
                 </Grid>
             </TabItem>
 
-            <TabItem Header="Legacy Auto Test" Visibility="Collapsed">
-                <Grid Margin="8">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="180" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
 
-                    <StackPanel Grid.Row="0">
-                        <TextBlock FontSize="18" FontWeight="SemiBold" Text="Test bypass profiles" />
-                        <TextBlock Margin="0,4,0,0" Text="{Binding CurrentNodeLabel}" TextWrapping="Wrap" />
-                        <TextBlock Margin="0,2,0,8" FontWeight="SemiBold" Text="{Binding PreferredLabel}" />
-                        <TextBlock
-                            Opacity="0.75"
-                            Text="Direct is always tested. Select at most two additional profiles. Each candidate has a 15 second budget and is fully stopped before the next one. Testing does not change your preferred profile."
-                            TextWrapping="Wrap" />
-                    </StackPanel>
-
-                    <TextBlock Grid.Row="1" Margin="0,14,0,6" FontWeight="SemiBold" Text="Candidates" />
-                    <ListBox
-                        Grid.Row="2"
-                        AutomationProperties.Name="Bypass test candidates"
-                        ItemsSource="{Binding Candidates}">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <CheckBox
-                                    Margin="4"
-                                    Content="{Binding Name}"
-                                    IsChecked="{Binding IsSelected, Mode=TwoWay}"
-                                    IsEnabled="{Binding CanToggle}" />
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-
-                    <WrapPanel Grid.Row="3" Margin="0,10,0,10">
-                        <Button x:Name="btnRunTests" MinWidth="150" Margin="0,0,8,0" Content="Run bounded test" Style="{StaticResource DefButton}" />
-                        <Button x:Name="btnCancelTests" MinWidth="100" Margin="0,0,8,0" Content="Cancel" Style="{StaticResource DefButton}" />
-                    </WrapPanel>
-
-                    <DataGrid
-                        x:Name="gridResults"
-                        Grid.Row="4"
-                        AutomationProperties.Name="Bypass test results"
-                        AutoGenerateColumns="False"
-                        IsReadOnly="True"
-                        ItemsSource="{Binding Results}"
-                        SelectedItem="{Binding SelectedResult}">
-                        <DataGrid.Columns>
-                            <DataGridTextColumn Width="190" Binding="{Binding ProfileName}" Header="Profile" />
-                            <DataGridTextColumn Width="90" Binding="{Binding Status}" Header="Result" />
-                            <DataGridTextColumn Width="90" Binding="{Binding ElapsedMs}" Header="ms" />
-                            <DataGridTextColumn Width="*" Binding="{Binding Evidence}" Header="Evidence" />
-                        </DataGrid.Columns>
-                    </DataGrid>
-
-                    <WrapPanel Grid.Row="5" Margin="0,10,0,0">
-                        <Button x:Name="btnUseResult" MinWidth="170" Margin="0,0,8,0" Content="Use selected result" Style="{StaticResource DefButton}" />
-                        <Button x:Name="btnUseDirect" MinWidth="130" Content="Use Direct" Style="{StaticResource DefButton}" />
-                    </WrapPanel>
-                </Grid>
-            </TabItem>
         </TabControl>
     </DockPanel>
 </base:WindowBase>

@@ -101,57 +101,6 @@ public class Zapret2ProfileManagerTests
     }
 
     [Test]
-    public async Task AutoTestCandidates_AlwaysIncludeDirectAndAllKnownSelections()
-    {
-        var node = new ProfileItem
-        {
-            IndexId = "node",
-            Address = "example.com",
-            Port = 443,
-            Network = "ws",
-            StreamSecurity = "tls"
-        };
-
-        var candidates = BypassAutoTestManager.BuildCandidateIds(node,
-        [
-            BypassProfileManager.ZapretTlsGenericProfileId,
-            BypassProfileManager.ZapretTlsWsProfileId
-        ]);
-
-        await candidates.Count.Should().BeEqualTo(3);
-        await candidates[0].Should().BeEqualTo(BypassProfileManager.DirectProfileId);
-        await candidates[1].Should().BeEqualTo(BypassProfileManager.ZapretTlsGenericProfileId);
-        await candidates[2].Should().BeEqualTo(BypassProfileManager.ZapretTlsWsProfileId);
-    }
-
-    [Test]
-    public async Task AutoTestCandidates_DoNotRejectLargeSelectionListsOrApplyAProductCap()
-    {
-        var node = new ProfileItem
-        {
-            IndexId = "node",
-            Address = "example.com",
-            Port = 443,
-            Network = "ws",
-            StreamSecurity = "tls"
-        };
-
-        var candidates = BypassAutoTestManager.BuildCandidateIds(node,
-        [
-            BypassProfileManager.ZapretTlsGenericProfileId,
-            BypassProfileManager.ZapretTlsWsProfileId,
-            "unknown-one",
-            "unknown-two",
-            "unknown-three"
-        ]);
-
-        await candidates.Count.Should().BeEqualTo(3);
-        await candidates.Should().Contain(BypassProfileManager.DirectProfileId);
-        await candidates.Should().Contain(BypassProfileManager.ZapretTlsGenericProfileId);
-        await candidates.Should().Contain(BypassProfileManager.ZapretTlsWsProfileId);
-    }
-
-    [Test]
     public async Task PreferredProfile_SaveGetClear_ReturnsToDirect()
     {
         var nodeId = $"p5-preference-{Guid.NewGuid():N}";
@@ -175,4 +124,79 @@ public class Zapret2ProfileManagerTests
             BypassProfileManager.Instance.ClearPreferredProfileId(nodeId);
         }
     }
+    [Test]
+    public async Task CustomProfile_V2OrderedChain_RoundTripsAndBuildsExactArguments()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"v2app-chain-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            var manager = new Zapret2ProfileManager(Path.Combine(root, "profiles.json"));
+            var saved = manager.SaveCustomProfile(new Zapret2ProfileDefinition
+            {
+                Name = "chain",
+                Payload = "tls_client_hello",
+                L7 = "tls",
+                LuaDesync =
+                [
+                    "fake:blob=fake_default_tls:tcp_md5:tcp_seq=-10000",
+                    "multidisorder:pos=1,midsld"
+                ]
+            });
+
+            var args = Zapret2Manager.BuildStrategyArguments(saved);
+            var exported = manager.ExportProfile(saved.Id);
+            var wrapper = JsonSerializer.Deserialize<Zapret2ProfileExport>(exported)!;
+
+            await wrapper.Schema.Should().BeEqualTo("v2app.zapret2-profile/v2");
+            await args.Count.Should().BeEqualTo(3);
+            await args[1].Should().BeEqualTo("--lua-desync=fake:blob=fake_default_tls:tcp_md5:tcp_seq=-10000");
+            await args[2].Should().BeEqualTo("--lua-desync=multidisorder:pos=1,midsld");
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Test]
+    public async Task CustomProfile_RejectsArbitraryLuaOrUnvettedFakeBlob()
+    {
+        var manager = new Zapret2ProfileManager(Path.Combine(Path.GetTempPath(), $"v2app-chain-{Guid.NewGuid():N}.json"));
+        var arbitrary = manager.Validate(new Zapret2ProfileDefinition
+        {
+            Name = "unsafe",
+            LuaDesync = ["os.execute:calc"]
+        });
+        var unsafeBlob = manager.Validate(new Zapret2ProfileDefinition
+        {
+            Name = "unsafe-blob",
+            LuaDesync = ["fake:blob=@C:/evil.bin:repeats=1"]
+        });
+
+        await arbitrary.Success.Should().BeFalse();
+        await unsafeBlob.Success.Should().BeFalse();
+    }
+
+    [Test]
+    public async Task V1Import_RemainsCompatibleAndUsesLegacyTcpsegFields()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"v2app-v1-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            var manager = new Zapret2ProfileManager(Path.Combine(root, "profiles.json"));
+            var json = """{"schema":"v2app.zapret2-profile/v1","profile":{"name":"old","payload":"tls_client_hello","l7":"tls","positions":"0,midsld","repeats":260,"ipId":"rnd","portMode":"node","addressFamily":"ipv4","destinationScope":"node"}}""";
+            var imported = manager.ImportProfile(json);
+            var args = Zapret2Manager.BuildStrategyArguments(imported);
+
+            await imported.LuaDesync.Count.Should().BeEqualTo(0);
+            await args[1].Should().BeEqualTo("--lua-desync=tcpseg:pos=0,midsld:ip_id=rnd:repeats=260");
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
 }

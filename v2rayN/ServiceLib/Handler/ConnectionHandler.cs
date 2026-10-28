@@ -90,15 +90,19 @@ public static class ConnectionHandler
                 Proxy = webProxy,
                 UseProxy = webProxy != null,
                 ConnectTimeout = Global.LocalFetch,
+                AllowAutoRedirect = false,
             });
 
             List<int> oneTime = [];
             for (var i = 0; i < 2; i++)
             {
                 var timer = Stopwatch.StartNew();
-                await client.GetAsync(url, linkedToken).ConfigureAwait(false);
+                using var response = await client.GetAsync(url, linkedToken).ConfigureAwait(false);
                 timer.Stop();
-                oneTime.Add((int)timer.Elapsed.TotalMilliseconds);
+                if (IsExpectedPingResponse(url, response.StatusCode))
+                {
+                    oneTime.Add((int)timer.Elapsed.TotalMilliseconds);
+                }
                 await Task.Delay(100, linkedToken);
             }
             responseTime = oneTime.Where(x => x > 0).OrderBy(x => x).FirstOrDefault();
@@ -112,6 +116,23 @@ public static class ConnectionHandler
             // Ignore
         }
         return responseTime;
+    }
+
+
+    internal static bool IsExpectedPingResponse(string? url, HttpStatusCode statusCode)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+        {
+            return false;
+        }
+
+        if (uri.AbsolutePath.EndsWith("/generate_204", StringComparison.OrdinalIgnoreCase))
+        {
+            return statusCode == HttpStatusCode.NoContent;
+        }
+
+        var numeric = (int)statusCode;
+        return numeric is >= 200 and < 300;
     }
 
     /// <summary>

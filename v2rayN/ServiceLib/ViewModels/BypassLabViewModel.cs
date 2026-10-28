@@ -7,15 +7,10 @@ public partial class BypassLabViewModel : MyReactiveObject
 
     public BulkObservableCollection<ConnectionLabNodeItem> ConnectionNodes { get; } = [];
     public BulkObservableCollection<Zapret2ProfileDefinition> Profiles { get; } = [];
-    public BulkObservableCollection<BypassTestCandidateItem> Candidates { get; } = [];
-    public BulkObservableCollection<BypassTestResult> Results { get; } = [];
     public BulkObservableCollection<string> InterfaceNames { get; } = [];
 
     [Reactive]
     public partial Zapret2ProfileDefinition? SelectedProfile { get; set; }
-
-    [Reactive]
-    public partial BypassTestResult? SelectedResult { get; set; }
 
     [Reactive]
     public partial string CurrentNodeLabel { get; set; } = "No active node";
@@ -51,7 +46,6 @@ public partial class BypassLabViewModel : MyReactiveObject
         await RefreshActiveRouteAsync();
 
         RefreshProfiles();
-        RefreshCandidates();
         RefreshPreferred();
         await RefreshConnectionMatrixAsync();
     }
@@ -156,13 +150,6 @@ public partial class BypassLabViewModel : MyReactiveObject
         await RefreshConnectionMatrixAsync();
     }
 
-    public async Task ConnectBestAsync()
-    {
-        var result = await ConnectionLabManager.Instance.ConnectBestAsync();
-        StatusText = result.Message;
-        await RefreshConnectionMatrixAsync();
-    }
-
     public async Task StopConnectionAsync()
     {
         await ConnectionLabManager.Instance.StopAsync();
@@ -228,7 +215,6 @@ public partial class BypassLabViewModel : MyReactiveObject
 
         var saved = Zapret2ProfileManager.Instance.SaveCustomProfile(SelectedProfile);
         RefreshProfiles(saved.Id);
-        RefreshCandidates();
         StatusText = $"Saved: {saved.Name}";
         return saved;
     }
@@ -245,8 +231,7 @@ public partial class BypassLabViewModel : MyReactiveObject
         if (removed)
         {
             RefreshProfiles();
-            RefreshCandidates();
-            StatusText = "Custom profile deleted. Existing node preference is preserved until you choose another profile or Direct.";
+                StatusText = "Custom profile deleted. Existing node preference is preserved until you choose another profile or Direct.";
         }
 
         return removed;
@@ -266,117 +251,13 @@ public partial class BypassLabViewModel : MyReactiveObject
     {
         var imported = Zapret2ProfileManager.Instance.ImportProfile(json);
         RefreshProfiles(imported.Id);
-        RefreshCandidates();
         StatusText = $"Imported: {imported.Name}";
         return imported;
-    }
-
-    public void RefreshCandidates()
-    {
-        if (CurrentNode is null)
-        {
-            Candidates.Clear();
-            return;
-        }
-
-        var previous = Candidates.ToDictionary(x => x.ProfileId, x => x.IsSelected, StringComparer.Ordinal);
-        var items = new List<BypassTestCandidateItem>
-        {
-            new()
-            {
-                ProfileId = BypassProfileManager.DirectProfileId,
-                Name = "Direct · always included",
-                IsSelected = true,
-                CanToggle = false
-            }
-        };
-
-        foreach (var profile in Zapret2ProfileManager.Instance.GetAllProfiles()
-                     .Where(profile => BypassProfileManager.IsCompatible(CurrentNode, profile)))
-        {
-            var defaultSelected = profile.Id == BypassProfileManager.ZapretTlsGenericProfileId
-                || (profile.Id == BypassProfileManager.ZapretTlsWsProfileId
-                    && string.Equals(CurrentNode.GetNetwork(), "ws", StringComparison.OrdinalIgnoreCase));
-
-            items.Add(new BypassTestCandidateItem
-            {
-                ProfileId = profile.Id,
-                Name = profile.Name,
-                IsSelected = previous.TryGetValue(profile.Id, out var selected) ? selected : defaultSelected
-            });
-        }
-
-        Candidates.ReplaceRange(items);
-    }
-
-    public async Task<BypassAutoTestRunResult> RunTestsAsync()
-    {
-        if (CurrentNode is null)
-        {
-            throw new InvalidOperationException("Select a node before testing bypass profiles.");
-        }
-
-        var selected = Candidates
-            .Where(x => x.IsSelected && x.ProfileId != BypassProfileManager.DirectProfileId)
-            .Select(x => x.ProfileId)
-            .ToList();
-
-        _testCts?.Dispose();
-        _testCts = new CancellationTokenSource();
-        IsTesting = true;
-        StatusText = $"Testing {selected.Count + 1} candidates · isolated/concurrent where safe · no total budget";
-        Results.Clear();
-
-        try
-        {
-            var run = await BypassAutoTestManager.Instance.RunAsync(CurrentNode, selected, _testCts.Token);
-            Results.ReplaceRange(run.Results);
-            StatusText = run.Summary;
-            return run;
-        }
-        catch (OperationCanceledException)
-        {
-            StatusText = "Test cancelled. Cleanup completed.";
-            return new BypassAutoTestRunResult([], false, StatusText);
-        }
-        finally
-        {
-            IsTesting = false;
-        }
     }
 
     public void CancelTests()
     {
         _testCts?.Cancel();
-    }
-
-    public void UseSelectedResult()
-    {
-        if (CurrentNode is null || SelectedResult is null)
-        {
-            throw new InvalidOperationException("Select a test result first.");
-        }
-
-        if (SelectedResult.Status != BypassTestStatus.Pass)
-        {
-            throw new InvalidOperationException("Only a PASS result can be saved as the preferred bypass.");
-        }
-
-        BypassProfileManager.Instance.SetPreferredProfileId(CurrentNode.IndexId, SelectedResult.ProfileId);
-        RefreshPreferred();
-        StatusText = $"Preferred bypass saved: {SelectedResult.ProfileName}. It applies on the next connection.";
-    }
-
-    public void UseDirect()
-    {
-        if (CurrentNode is null)
-        {
-            return;
-        }
-
-        BypassProfileManager.Instance.ClearPreferredProfileId(CurrentNode.IndexId);
-        RefreshPreferred();
-        StatusText = "Preferred bypass cleared. Direct will be used on the next connection.";
     }
 
     public void UseSelectedProfile()

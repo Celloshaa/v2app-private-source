@@ -267,7 +267,6 @@ public sealed class DomainCandidateResolverManager
         var plan = BuildCandidatePlan(node, target, manualCandidate);
         var config = AppManager.Instance.Config;
         var wasRunning = CoreManager.Instance.IsRunning;
-        var activeNode = wasRunning ? await ConfigHandler.GetDefaultServer(config) : null;
         var strategyId = ConnectionLabManager.GetActiveStrategyId(node, config);
         var strategy = ConnectionLabManager.BuildPhase1Strategies(node)
             .FirstOrDefault(x => x.StrategyId == strategyId)
@@ -275,96 +274,30 @@ public sealed class DomainCandidateResolverManager
         var testConfig = ConnectionLabManager.BuildConfigForStrategy(config, strategy);
         var bypassProfileId = strategy.EffectiveBypassProfileId;
         var usesZapret = BypassProfileManager.IsZapret2Profile(bypassProfileId);
-        var ownsZapret = false;
 
         if (plan.Count == 0)
         {
             return new DomainResolverRunResult([], 0, 0, wasRunning, "No resolver candidates were discovered.");
         }
 
-        if (usesZapret)
+        IReadOnlyList<DomainCandidateResult> results = usesZapret
+            ? await RunZapretCandidatesIsolatedAsync(
+                node,
+                target,
+                plan,
+                testConfig,
+                bypassProfileId,
+                cancellationToken)
+            : await RunDirectCandidatesIsolatedAsync(
+                node,
+                target,
+                plan,
+                testConfig,
+                cancellationToken);
+
+        foreach (var result in results)
         {
-            var activeStrategy = activeNode is null
-                ? string.Empty
-                : ConnectionLabManager.GetActiveStrategyId(activeNode, config);
-            var canReuseActiveZapret = wasRunning
-                && activeNode?.IndexId == node.IndexId
-                && activeStrategy == strategy.StrategyId;
-
-            if (wasRunning && !canReuseActiveZapret)
-            {
-                var blocked = plan.Select(planItem => new DomainCandidateResult
-                {
-                    Candidate = planItem.Candidate,
-                    Source = planItem.Source,
-                    Status = DomainCandidateStatus.Error,
-                    Evidence = "Active connection preserved: this Zapret candidate needs W2 per-flow packet-filter isolation before it can be tested without modifying shared packet state.",
-                    FullVerified = false
-                }).ToList();
-                return new DomainResolverRunResult(
-                    blocked,
-                    plan.Count,
-                    0,
-                    true,
-                    $"All {plan.Count} candidates were accounted for. Zapret candidates require W2 per-flow isolation while another active route is preserved.");
-            }
-
-            if (!wasRunning)
-            {
-                var start = await Zapret2Manager.Instance.StartForNodesAsync([node], bypassProfileId);
-                if (!start.Success)
-                {
-                    var failed = plan.Select(planItem => new DomainCandidateResult
-                    {
-                        Candidate = planItem.Candidate,
-                        Source = planItem.Source,
-                        Status = DomainCandidateStatus.Error,
-                        Evidence = $"Zapret test harness could not start: {start.Message}",
-                        FullVerified = false
-                    }).ToList();
-                    return new DomainResolverRunResult(
-                        failed,
-                        plan.Count,
-                        0,
-                        false,
-                        $"All {plan.Count} candidates were accounted for, but the Zapret test harness could not start.");
-                }
-                ownsZapret = true;
-            }
-        }
-
-        IReadOnlyList<DomainCandidateResult> results;
-        try
-        {
-            var ports = AllocateIsolatedCandidatePorts(plan.Count);
-            var tasks = plan.Select((planItem, index) =>
-            {
-                var testNode = CreateCandidateCopy(node, target.Field, planItem.Candidate);
-                return VerifyCandidateIsolatedAsync(
-                    testNode,
-                    target,
-                    planItem,
-                    testConfig,
-                    ports[index],
-                    cancellationToken);
-            });
-
-            results = await Task.WhenAll(tasks);
-            foreach (var result in results)
-            {
-                RecordCache(node, target, result);
-            }
-        }
-        finally
-        {
-            if (ownsZapret)
-            {
-                var stop = await Zapret2Manager.Instance.StopAsync();
-                if (!stop.Success)
-                {
-                    Logging.SaveLog($"Domain Resolver Zapret cleanup warning: {stop.Message}");
-                }
-            }
+            RecordCache(node, target, result);
         }
 
         var fullVerificationCount = results.Count(x => x.FullVerified);
@@ -385,12 +318,222 @@ public sealed class DomainCandidateResolverManager
             summary);
     }
 
+    private static async Task<IReadOnlyList<DomainCandidateResult>> RunDirectCandidatesIsolatedAsync(
+        ProfileItem node,
+        DomainResolverTarget target,
+        IReadOnlyList<DomainCandidatePlanItem> plan,
+        Config testConfig,
+        CancellationToken cancellationToken)
+    {
+        var leases = AllocateIsolatedCandidatePortLeases(plan.Count);
+        try
+        {
+            var tasks = plan.Select((planItem, index) =>
+            {
+                var testNode = Instance.CreateCandidateCopy(node, target.Field, planItem.Candidate);
+                return VerifyCandidateIsolatedAsync(
+                    testNode,
+                    target,
+                    planItem,
+                    testConfig,
+                    leases[index],
+                    cancellationToken);
+            });
+            return await Task.WhenAll(tasks);
+        }
+        finally
+        {
+            foreach (var lease in leases)
+            {
+                lease.Dispose();
+            }
+        }
+    }
+
+    private static async Task<IReadOnlyList<DomainCandidateResult>> RunZapretCandidatesIsolatedAsync(
+        ProfileItem node,
+        DomainResolverTarget target,
+        IReadOnlyList<DomainCandidatePlanItem> plan,
+        Config testConfig,
+        string bypassProfileId,
+        CancellationToken cancellationToken)
+    {
+        var results = new DomainCandidateResult?[plan.Count];
+        if (!Zapret2ProfileManager.Instance.TryGetProfile(bypassProfileId, out var profile))
+        {
+            return plan.Select(item => PreparationFailure(item, "Selected Zapret2 profile no longer exists.")).ToList();
+        }
+
+        var remoteAddress = await ResolveZapretRemoteAddressAsync(node.Address, profile.AddressFamily, cancellationToken);
+        if (remoteAddress is null)
+        {
+            return plan.Select(item => PreparationFailure(
+                item,
+                $"No {profile.AddressFamily} destination could be resolved for the selected node.")).ToList();
+        }
+
+        var remotePort = profile.PortMode == "fixed" ? profile.FixedPort : node.Port;
+        var strategy = Zapret2OptimizationCatalog.FromProfile(profile);
+        var executions = new List<DomainZapretExecution>(plan.Count);
+        try
+        {
+            for (var index = 0; index < plan.Count; index++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var item = plan[index];
+                Zapret2FlowRelay? relay = null;
+                try
+                {
+                    var candidateNode = Instance.CreateCandidateCopy(node, target.Field, item.Candidate);
+                    relay = Zapret2FlowRelay.Reserve(remoteAddress, remotePort, 6);
+                    var relayNode = Zapret2RelayNodeBuilder.Build(candidateNode, relay.ListenPort);
+                    var filterNode = JsonUtils.DeepCopy(candidateNode)
+                        ?? throw new InvalidOperationException("Could not clone candidate for Zapret2 filter ownership.");
+                    filterNode.Port = remotePort;
+                    var prepared = Zapret2Manager.Instance.PrepareOptimizationSession(
+                        filterNode,
+                        strategy,
+                        remoteAddress,
+                        relay.SourcePorts);
+                    if (prepared.Pending is null)
+                    {
+                        results[index] = PreparationFailure(item, prepared.Message);
+                        await relay.DisposeAsync();
+                        continue;
+                    }
+                    executions.Add(new(index, item, relay, relayNode, prepared.Pending));
+                }
+                catch (Exception ex)
+                {
+                    if (relay is not null)
+                    {
+                        await relay.DisposeAsync();
+                    }
+                    results[index] = PreparationFailure(
+                        item,
+                        $"Per-flow Zapret2 preparation failed ({ex.GetType().Name}).");
+                }
+            }
+
+            if (executions.Count > 0)
+            {
+                var batch = await Zapret2Manager.Instance.StartOptimizationSessionsAsync(
+                    executions.Select(item => item.Pending).ToList(),
+                    cancellationToken);
+                if (batch.Sessions.Count != executions.Count)
+                {
+                    foreach (var execution in executions)
+                    {
+                        results[execution.Index] = PreparationFailure(
+                            execution.PlanItem,
+                            $"Per-flow Zapret2 batch could not start: {batch.Message}");
+                    }
+                }
+                else
+                {
+                    var sessions = batch.Sessions.ToList();
+                    try
+                    {
+                        foreach (var execution in executions)
+                        {
+                            execution.Relay.Start();
+                        }
+
+                        var leases = AllocateIsolatedCandidatePortLeases(executions.Count);
+                        try
+                        {
+                            var verified = await Task.WhenAll(executions.Select((execution, index) =>
+                                VerifyCandidateIsolatedAsync(
+                                    execution.RelayNode,
+                                    target,
+                                    execution.PlanItem,
+                                    testConfig,
+                                    leases[index],
+                                    cancellationToken)));
+                            for (var i = 0; i < executions.Count; i++)
+                            {
+                                results[executions[i].Index] = verified[i];
+                            }
+                        }
+                        finally
+                        {
+                            foreach (var lease in leases)
+                            {
+                                lease.Dispose();
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        var stop = await Zapret2Manager.Instance.StopOptimizationSessionsAsync(sessions);
+                        if (!stop.Success)
+                        {
+                            Logging.SaveLog($"Domain Resolver per-flow Zapret2 cleanup warning: {stop.Message}");
+                        }
+                    }
+                }
+            }
+        }
+        finally
+        {
+            foreach (var execution in executions)
+            {
+                await execution.Relay.DisposeAsync();
+            }
+        }
+
+        return results.Select((result, index) => result ?? PreparationFailure(
+            plan[index],
+            "Per-flow Zapret2 candidate was not executed.")).ToList();
+    }
+
+    private static async Task<IPAddress?> ResolveZapretRemoteAddressAsync(
+        string address,
+        string addressFamily,
+        CancellationToken cancellationToken)
+    {
+        IReadOnlyList<IPAddress> addresses;
+        if (IPAddress.TryParse(address, out var parsed))
+        {
+            addresses = [parsed];
+        }
+        else
+        {
+            addresses = await Dns.GetHostAddressesAsync(address).WaitAsync(cancellationToken);
+        }
+
+        return addressFamily switch
+        {
+            "ipv4" => addresses.FirstOrDefault(ip => ip.AddressFamily == AddressFamily.InterNetwork),
+            "ipv6" => addresses.FirstOrDefault(ip => ip.AddressFamily == AddressFamily.InterNetworkV6),
+            _ => addresses.FirstOrDefault(ip => ip.AddressFamily == AddressFamily.InterNetwork)
+                ?? addresses.FirstOrDefault(ip => ip.AddressFamily == AddressFamily.InterNetworkV6)
+        };
+    }
+
+    private static DomainCandidateResult PreparationFailure(DomainCandidatePlanItem item, string evidence)
+        => new()
+        {
+            Candidate = item.Candidate,
+            Source = item.Source,
+            Status = DomainCandidateStatus.Error,
+            Evidence = evidence,
+            FullVerified = false
+        };
+
+    private sealed record DomainZapretExecution(
+        int Index,
+        DomainCandidatePlanItem PlanItem,
+        Zapret2FlowRelay Relay,
+        ProfileItem RelayNode,
+        Zapret2PendingTestSession Pending);
+
     private static async Task<DomainCandidateResult> VerifyCandidateIsolatedAsync(
         ProfileItem testNode,
         DomainResolverTarget target,
         DomainCandidatePlanItem planItem,
         Config testConfig,
-        int localPort,
+        OwnedLocalPortLease localPortLease,
         CancellationToken cancellationToken)
     {
         var stopwatch = Stopwatch.StartNew();
@@ -400,6 +543,8 @@ public sealed class DomainCandidateResolverManager
 
         try
         {
+            localPortLease.ReleaseForHandoff();
+            var localPort = localPortLease.Port;
             processService = await CoreManager.Instance.LoadCoreConfigIsolatedTest(testConfig, testNode, localPort);
             candidateCts.Token.ThrowIfCancellationRequested();
             if (processService is null or { HasExited: true })
@@ -484,21 +629,28 @@ public sealed class DomainCandidateResolverManager
         }
     }
 
-    private static IReadOnlyList<int> AllocateIsolatedCandidatePorts(int count)
+    private static IReadOnlyList<OwnedLocalPortLease> AllocateIsolatedCandidatePortLeases(int count)
     {
-        var ports = new List<int>(count);
+        var leases = new List<OwnedLocalPortLease>(count);
         var next = Math.Max(1024, AppManager.Instance.GetLocalPort(EInboundProtocol.speedtest) + 512);
-        for (var i = 0; i < count; i++)
+        try
         {
-            var port = Utils.GetFreePort(next);
-            while (ports.Contains(port))
+            for (var i = 0; i < count; i++)
             {
-                port = Utils.GetFreePort(port + 1);
+                var lease = OwnedLocalPortLease.ReservePreferred(next);
+                leases.Add(lease);
+                next = Math.Min(65535, lease.Port + 1);
             }
-            ports.Add(port);
-            next = port + 1;
+            return leases;
         }
-        return ports;
+        catch
+        {
+            foreach (var lease in leases)
+            {
+                lease.Dispose();
+            }
+            throw;
+        }
     }
 
     private static async Task<bool> WaitForCandidateSocksPortAsync(
@@ -630,7 +782,8 @@ public sealed class DomainCandidateResolverManager
         }
         catch (Exception ex)
         {
-            Logging.SaveLog("Domain Resolver cache load", ex);
+            var preserved = DurableStateFile.PreserveCorruptCopy(path);
+            Logging.SaveLog($"Domain Resolver cache load failed; corrupt state preserved at {preserved ?? "(copy failed)"}", ex);
             _cache = [];
         }
     }
@@ -639,7 +792,7 @@ public sealed class DomainCandidateResolverManager
     {
         var path = _cachePath ?? Utils.GetConfigPath(CacheFileName);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(
+        DurableStateFile.WriteAllTextAtomic(
             path,
             JsonSerializer.Serialize(_cache, new JsonSerializerOptions { WriteIndented = true }));
     }

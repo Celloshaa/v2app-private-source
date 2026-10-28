@@ -118,8 +118,6 @@ public sealed class Zapret2Manager
         using var ownerProcess = Process.GetCurrentProcess();
         var request = new HelperRequest
         {
-            RuntimePath = runtimePath,
-            StatePath = GetStatePath(),
             OwnerPid = Environment.ProcessId,
             OwnerStartTimeUtcTicks = ownerProcess.StartTime.ToUniversalTime().Ticks,
             StrategyId = profileId,
@@ -315,7 +313,7 @@ public sealed class Zapret2Manager
             return (null, "W2 requires an IPv4 or IPv6 remote endpoint.");
         }
 
-        var runtimePath = GetOptimizationRuntimePath();
+        var runtimePath = GetRuntimePath();
         var helperPath = GetHelperPath();
         var required = new[]
         {
@@ -339,8 +337,6 @@ public sealed class Zapret2Manager
         using var ownerProcess = Process.GetCurrentProcess();
         var request = new HelperRequest
         {
-            RuntimePath = runtimePath,
-            StatePath = statePath,
             OwnerPid = Environment.ProcessId,
             OwnerStartTimeUtcTicks = ownerProcess.StartTime.ToUniversalTime().Ticks,
             StrategyId = strategy.Id,
@@ -467,11 +463,10 @@ public sealed class Zapret2Manager
 
     public static IReadOnlyList<string> BuildStrategyArguments(Zapret2ProfileDefinition profile)
     {
-        return
-        [
-            $"--payload={profile.Payload}",
-            $"--lua-desync=tcpseg:pos={profile.Positions}:ip_id={profile.IpId}:repeats={profile.Repeats}"
-        ];
+        var luaDesync = profile.LuaDesync.Count > 0
+            ? profile.LuaDesync
+            : [$"tcpseg:pos={profile.Positions}:ip_id={profile.IpId}:repeats={profile.Repeats}"];
+        return [$"--payload={profile.Payload}", .. luaDesync.Select(value => $"--lua-desync={value}")];
     }
 
     public static string BuildRawFilter(IEnumerable<string> ipv4, int port)
@@ -600,8 +595,6 @@ public sealed class Zapret2Manager
     {
         return new HelperRequest
         {
-            RuntimePath = GetRuntimePath(),
-            StatePath = GetStatePath(),
             StrategyId = BypassProfileManager.ZapretTlsGenericProfileId,
             TargetIPv4 = ["127.0.0.1"],
             Port = 443,
@@ -730,14 +723,6 @@ public sealed class Zapret2Manager
         }
     }
 
-    private static string GetOptimizationRuntimePath()
-    {
-        var overridePath = Environment.GetEnvironmentVariable("V2APP_W2_ZAPRET_RUNTIME_PATH");
-        return overridePath.IsNullOrEmpty()
-            ? GetRuntimePath()
-            : Path.GetFullPath(overridePath);
-    }
-
     private static string GetRuntimePath() => Path.Combine(Utils.GetBinPath(string.Empty), "zapret2", "runtime");
 
     private static string GetHelperPath() => Path.Combine(Utils.GetBinPath(string.Empty), "zapret2", "v2rayN.Zapret2Helper.exe");
@@ -753,8 +738,6 @@ public sealed class Zapret2Manager
 
     private sealed class HelperRequest
     {
-        public string RuntimePath { get; set; } = string.Empty;
-        public string StatePath { get; set; } = string.Empty;
         public int OwnerPid { get; set; }
         public long OwnerStartTimeUtcTicks { get; set; }
         public string StrategyId { get; set; } = string.Empty;

@@ -83,6 +83,71 @@ public class PrivateDefaultProfileSeederTests
         await parsed!.Password.Should().BeEqualTo("22222222-2222-2222-2222-222222222222");
     }
 
+    [Test]
+    public async Task VersionedMigration_AdvancesOnlyUnmodifiedAppDefault()
+    {
+        var previous = new PrivateDefaultsMigrationState
+        {
+            Schema = "v2app.private-defaults-state/v2",
+            AppliedDefaults = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["node"] = BypassProfileManager.ZapretTlsWsProfileId
+            }
+        };
+
+        var unchanged = PrivateDefaultProfileSeeder.ShouldApplyPreferenceMigration(
+            "node",
+            BypassProfileManager.ZapretTlsWsProfileId,
+            true,
+            false,
+            previous);
+        var overridden = PrivateDefaultProfileSeeder.ShouldApplyPreferenceMigration(
+            "node",
+            BypassProfileManager.DirectProfileId,
+            true,
+            false,
+            previous);
+
+        await unchanged.Should().BeTrue();
+        await overridden.Should().BeFalse();
+    }
+
+    [Test]
+    public async Task LegacyV1Migration_AdoptsExistingChoiceWithoutRewrite()
+    {
+        var apply = PrivateDefaultProfileSeeder.ShouldApplyPreferenceMigration(
+            "node",
+            BypassProfileManager.DirectProfileId,
+            false,
+            true,
+            null);
+
+        await apply.Should().BeFalse();
+    }
+
+    [Test]
+    public async Task SeedDedup_IgnoresRemarkRenameAndDoesNotReimportSameFunctionalNode()
+    {
+        const string seed = "vless://11111111-1111-1111-1111-111111111111@example.com:443?encryption=none&security=tls&sni=example.com&fp=chrome&type=ws&host=example.com&path=%2Fws#03-cdn-ws-domain";
+        var existing = FmtHandler.ResolveConfig(seed, out _)!;
+        existing.Remarks = "renamed-by-user";
+
+        var selected = PrivateDefaultProfileSeeder.SelectMissingSeedLines([seed], [existing]);
+
+        await selected.Count.Should().BeEqualTo(0);
+    }
+
+    [Test]
+    public async Task BundleFingerprint_ChangesWhenSeedOrPreferenceContentChanges()
+    {
+        var one = PrivateDefaultProfileSeeder.ComputeBundleFingerprint("seed-a", "pref-a");
+        var two = PrivateDefaultProfileSeeder.ComputeBundleFingerprint("seed-b", "pref-a");
+        var three = PrivateDefaultProfileSeeder.ComputeBundleFingerprint("seed-a", "pref-b");
+
+        await two.Should().NotBeEqualTo(one);
+        await three.Should().NotBeEqualTo(one);
+    }
+
     private static ProfileItem CreateNode(string id, string network)
     {
         return new ProfileItem

@@ -517,8 +517,8 @@ public partial class ProfilesViewModel : MyReactiveObject
             ConnectionStrategyId = strategy.StrategyId,
             ConnectionStrategyName = strategy.StrategyName,
             ConnectionState = state,
-            ConnectionStage = DescribeConnectionStage(strategy.Status, strategy.Evidence),
-            ConnectionReason = DescribeConnectionReason(strategy.Status, strategy.Evidence),
+            ConnectionStage = DescribeConnectionStage(strategy.ResultStage),
+            ConnectionReason = DescribeConnectionReason(strategy.Status, strategy.Reason),
             ConnectionEvidence = strategy.Evidence,
             Remarks = $"    ↳ {strategy.StrategyName}",
             Address = string.Empty,
@@ -529,96 +529,64 @@ public partial class ProfilesViewModel : MyReactiveObject
             SubRemarks = string.Empty,
             Sort = parent.Sort,
             Delay = strategy.ElapsedMs is null ? 0 : (int)Math.Min(int.MaxValue, strategy.ElapsedMs.Value),
-            DelayVal = FormatConditionLatency(strategy.ElapsedMs, strategy.Evidence),
+            DelayVal = FormatConditionLatency(strategy.ElapsedMs, strategy.ProbeTarget),
             SpeedVal = strategy.IsBest ? "BEST" : string.Empty,
             IpInfo = strategy.Evidence
         };
     }
 
-    internal static string FormatConditionLatency(long? elapsedMs, string? evidence)
+    internal static string FormatConditionLatency(
+        long? elapsedMs,
+        ConnectionLabProbeTarget? probeTarget)
     {
         if (elapsedMs is null)
         {
             return "—";
         }
 
-        var text = evidence ?? string.Empty;
-        if (text.Contains("Cloudflare", StringComparison.OrdinalIgnoreCase)
-            || text.Contains("7844", StringComparison.OrdinalIgnoreCase))
+        return probeTarget switch
         {
-            return $"CF {elapsedMs} ms";
-        }
-        if (text.Contains("Normal", StringComparison.OrdinalIgnoreCase))
-        {
-            return $"Normal {elapsedMs} ms";
-        }
-        return $"{elapsedMs} ms";
+            ConnectionLabProbeTarget.CloudflareTunnel => $"CF {elapsedMs} ms",
+            ConnectionLabProbeTarget.Normal => $"Normal {elapsedMs} ms",
+            _ => $"{elapsedMs} ms"
+        };
     }
 
-    internal static string DescribeConnectionStage(BypassTestStatus? status, string? evidence)
-    {
-        if (status is null)
+    internal static string DescribeConnectionStage(ConnectionLabResultStage stage)
+        => stage switch
         {
-            return "Not tested";
-        }
+            ConnectionLabResultStage.NotTested => "Not tested",
+            ConnectionLabResultStage.IsolationGuard => "Isolation guard",
+            ConnectionLabResultStage.Preparation => "Preparing test runtime",
+            ConnectionLabResultStage.Configuration => "Configuration",
+            ConnectionLabResultStage.CoreStartup => "Core startup",
+            ConnectionLabResultStage.SocksReadiness => "SOCKS readiness",
+            ConnectionLabResultStage.NormalEgress => "Normal egress verified",
+            ConnectionLabResultStage.CloudflareHttp2Tls => "Cloudflare HTTP/2 TLS verified",
+            ConnectionLabResultStage.Runtime => "Test runtime",
+            _ => "Test runtime"
+        };
 
-        var text = evidence ?? string.Empty;
-        if (text.Contains("Cloudflare", StringComparison.OrdinalIgnoreCase)
-            || text.Contains("7844", StringComparison.OrdinalIgnoreCase))
-        {
-            return status == BypassTestStatus.Pass ? "Cloudflare TLS verified" : "Cloudflare probe";
-        }
-        if (text.Contains("Zapret2", StringComparison.OrdinalIgnoreCase))
-        {
-            return "Zapret2 startup";
-        }
-        if (text.Contains("SOCKS", StringComparison.OrdinalIgnoreCase))
-        {
-            return "SOCKS readiness";
-        }
-        if (text.Contains("core", StringComparison.OrdinalIgnoreCase))
-        {
-            return "Core startup";
-        }
-        if (text.Contains("config", StringComparison.OrdinalIgnoreCase))
-        {
-            return "Configuration";
-        }
-        if (text.Contains("contaminated", StringComparison.OrdinalIgnoreCase)
-            || text.Contains("active connection preserved", StringComparison.OrdinalIgnoreCase))
-        {
-            return "Isolation guard";
-        }
-
-        return status == BypassTestStatus.Pass ? "Normal egress verified" : "Egress probe";
-    }
-
-    internal static string DescribeConnectionReason(BypassTestStatus? status, string? evidence)
+    internal static string DescribeConnectionReason(BypassTestStatus? status, string? reason)
     {
         if (status is null)
         {
             return "Run Normal or Cloudflare Test";
         }
-        if (status == BypassTestStatus.Pass)
+
+        var text = reason?.Trim() ?? string.Empty;
+        if (!text.IsNullOrEmpty())
         {
-            return (evidence ?? string.Empty).Contains("Cloudflare", StringComparison.OrdinalIgnoreCase)
-                ? "Fastest successful edge verified now"
-                : "Connection verified now";
-        }
-        if (status == BypassTestStatus.Timeout)
-        {
-            return "No response within the 5 s route budget";
+            return text.Length <= 120 ? text : $"{text[..117]}…";
         }
 
-        var text = (evidence ?? string.Empty)
-            .Replace("Smart Test harness error: ", string.Empty, StringComparison.OrdinalIgnoreCase)
-            .Replace("Smart Test setup error: ", string.Empty, StringComparison.OrdinalIgnoreCase)
-            .Trim();
-        if (text.IsNullOrEmpty())
+        return status switch
         {
-            return status == BypassTestStatus.Error ? "Local test harness error" : "Egress verification failed";
-        }
-        return text.Length <= 120 ? text : $"{text[..117]}…";
+            BypassTestStatus.Pass => "Connection verified now",
+            BypassTestStatus.Timeout => "No response within the 5 s route budget",
+            BypassTestStatus.Error => "Local test harness error",
+            _ => "Egress verification failed"
+        };
     }
 
     #endregion Servers && Groups
@@ -1034,10 +1002,10 @@ public partial class ProfilesViewModel : MyReactiveObject
                 return $"Smart Test · {update.CompletedCount}/{update.TotalCount} · {row.ConnectionStage}";
             case ConnectionLabProgressState.Completed when update.Result is { } result:
                 row.ConnectionState = result.Status.ToString().ToUpperInvariant();
-                row.ConnectionStage = DescribeConnectionStage(result.Status, result.Evidence);
-                row.ConnectionReason = DescribeConnectionReason(result.Status, result.Evidence);
+                row.ConnectionStage = DescribeConnectionStage(result.ResultStage);
+                row.ConnectionReason = DescribeConnectionReason(result.Status, result.Reason);
                 row.Delay = (int)Math.Min(int.MaxValue, result.ElapsedMs);
-                row.DelayVal = FormatConditionLatency(result.ElapsedMs, result.Evidence);
+                row.DelayVal = FormatConditionLatency(result.ElapsedMs, result.ProbeTarget);
                 row.ConnectionEvidence = result.Evidence;
                 row.IpInfo = result.Evidence;
                 return $"Smart Test · {update.CompletedCount}/{update.TotalCount} · {row.ConnectionState} · {row.ConnectionStage}";

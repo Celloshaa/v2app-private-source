@@ -49,22 +49,23 @@ public class CoreManagerTests
     }
 
     [Test]
-    [Arguments("03-cdn-ws-domain", 2048)]
-    [Arguments("10-true-fronting-ws", 2048)]
-    [Arguments("11-cdn-ws-v6-origin", 2560)]
-    public async Task PrivateWsDefaults_ApplyEarlyDataOnlyToRuntimeNode(string remark, int expectedEarlyData)
+    [Arguments("03-cdn-ws-domain", "seed03.example", 2048)]
+    [Arguments("10-true-fronting-ws", "seed10.example", 2048)]
+    [Arguments("11-cdn-ws-v6-origin", "seed11.example", 2560)]
+    public async Task PrivateWsDefaults_ApplyEarlyDataByStableIdentityAfterRename(
+        string seedRemark,
+        string host,
+        int expectedEarlyData)
     {
-        var config = CreateRuntimePolicyConfig(routeOnly: true, ipv6: false);
-        var context = CreateRuntimePolicyContext(config, nameof(ETransport.ws));
-        context.Node.Remarks = remark;
-        context.Node.SetTransportExtra(new TransportExtraItem { Path = "/ws?foo=bar" });
+        var seedLine = $"vless://22222222-2222-2222-2222-222222222222@{host}:443?encryption=none&security=tls&sni={host}&fp=chrome&type=ws&host={host}&path=%2Fws%3Ffoo%3Dbar#{seedRemark}";
+        var policies = PrivateDefaultRuntimePolicyManager.BuildWsEarlyDataPolicies([seedLine]);
+        var node = FmtHandler.ResolveConfig(seedLine, out _)!;
+        node.Remarks = "user-renamed-profile";
 
-        var result = CoreManager.ApplyStableBypassRuntimePolicy(
-            context,
-            BypassProfileManager.ZapretTlsWsProfileId);
+        var runtimeNode = CoreManager.ApplyStableRuntimeNodePolicy(node, policies);
 
-        await result.Node.GetTransportExtra().Path.Should().BeEqualTo($"/ws?foo=bar&ed={expectedEarlyData}");
-        await context.Node.GetTransportExtra().Path.Should().BeEqualTo("/ws?foo=bar");
+        await runtimeNode.GetTransportExtra().Path.Should().BeEqualTo($"/ws?foo=bar&ed={expectedEarlyData}");
+        await node.GetTransportExtra().Path.Should().BeEqualTo("/ws?foo=bar");
     }
 
     [Test]

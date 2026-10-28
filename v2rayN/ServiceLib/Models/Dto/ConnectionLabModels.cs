@@ -13,6 +13,10 @@ public sealed class ConnectionLabStrategyItem
     public BypassTestStatus? Status { get; init; }
     public long? ElapsedMs { get; init; }
     public string Evidence { get; init; } = "Not tested";
+    public ConnectionLabResultStage ResultStage { get; init; } = ConnectionLabResultStage.NotTested;
+    public ConnectionLabFailureCategory FailureCategory { get; init; } = ConnectionLabFailureCategory.None;
+    public string Reason { get; init; } = "Run Normal or Cloudflare Test";
+    public ConnectionLabProbeTarget? ProbeTarget { get; init; }
     public DateTimeOffset? TestedAtUtc { get; init; }
     public bool IsBest { get; init; }
 
@@ -46,6 +50,35 @@ public sealed class ConnectionLabNodeItem
             : "No working result yet";
 }
 
+
+public enum ConnectionLabResultStage
+{
+    NotTested,
+    IsolationGuard,
+    Preparation,
+    Configuration,
+    CoreStartup,
+    SocksReadiness,
+    NormalEgress,
+    CloudflareHttp2Tls,
+    Runtime
+}
+
+public enum ConnectionLabFailureCategory
+{
+    None,
+    Isolation,
+    Setup,
+    Configuration,
+    CoreStartup,
+    SocksReadiness,
+    Timeout,
+    Settings,
+    Network,
+    Egress,
+    Runtime
+}
+
 public sealed record ConnectionLabPairResult(
     string NodeId,
     string NodeRemarks,
@@ -54,7 +87,11 @@ public sealed record ConnectionLabPairResult(
     BypassTestStatus Status,
     long ElapsedMs,
     string Evidence,
-    DateTimeOffset TestedAtUtc)
+    DateTimeOffset TestedAtUtc,
+    ConnectionLabResultStage ResultStage = ConnectionLabResultStage.NotTested,
+    ConnectionLabFailureCategory FailureCategory = ConnectionLabFailureCategory.None,
+    string Reason = "",
+    ConnectionLabProbeTarget? ProbeTarget = null)
 {
     public string PairKey => MakeKey(NodeId, StrategyId);
 

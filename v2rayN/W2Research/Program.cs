@@ -57,19 +57,19 @@ internal static class Program
             object payload;
             if (options.Mode == "smoke")
             {
-                var run = await BypassAutoTestManager.Instance.RunAsync(
+                var run = await ConnectionLabManager.Instance.RunPairAsync(
                     node,
-                    [BypassProfileManager.ZapretTlsGenericProfileId],
+                    BypassProfileManager.ZapretTlsGenericProfileId,
                     cts.Token);
                 payload = new
                 {
-                    Schema = "v2app.w2-live-smoke/v1",
+                    Schema = "v2app.w2-live-smoke/v2",
                     StartedAtUtc = startedAt,
                     FinishedAtUtc = DateTimeOffset.UtcNow,
                     Node = new { node.IndexId, node.Remarks, node.Network, node.StreamSecurity, node.Port },
                     Run = run
                 };
-                Console.WriteLine(run.Summary);
+                Console.WriteLine($"{run.Status} {run.ElapsedMs}ms {run.Evidence}");
             }
             else
             {

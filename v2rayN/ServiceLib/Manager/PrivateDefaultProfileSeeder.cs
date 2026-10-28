@@ -1,6 +1,18 @@
+using System.Security.Cryptography;
+using System.Text;
+
 namespace ServiceLib.Manager;
 
 public sealed record PrivateDefaultPreferenceEntry(string Remark, string PreferredProfileId);
+
+internal sealed record PrivateDefaultsMigrationState
+{
+    public string Schema { get; init; } = string.Empty;
+    public string BundleFingerprint { get; init; } = string.Empty;
+    public Dictionary<string, string> AppliedDefaults { get; init; } = new(StringComparer.Ordinal);
+    public List<string> ManagedSeedIdentities { get; init; } = [];
+    public DateTimeOffset CompletedAtUtc { get; init; }
+}
 
 public sealed record PrivateDefaultPreferenceManifest
 {
@@ -12,8 +24,10 @@ public static class PrivateDefaultProfileSeeder
 {
     private const string RelativeSeedPath = "defaults/default-imports.txt";
     private const string RelativePreferencePath = "defaults/default-preferences.json";
-    private const string MarkerFileName = "v2app-private-defaults-v1.seeded";
+    private const string LegacyMarkerFileName = "v2app-private-defaults-v1.seeded";
+    private const string MigrationStateFileName = "v2app-private-defaults-state.json";
     private const string PreferenceSchema = "v2app.private-default-preferences/v1";
+    private const string MigrationSchema = "v2app.private-defaults-state/v2";
 
     public static async Task<int> SeedIfPresentAsync(Config config)
     {
@@ -23,18 +37,31 @@ public static class PrivateDefaultProfileSeeder
             return 0;
         }
 
-        var markerPath = Utils.GetConfigPath(MarkerFileName);
-        if (File.Exists(markerPath))
-        {
-            return 0;
-        }
-
         try
         {
-            var seedLines = await File.ReadAllLinesAsync(seedPath);
-            var existing = await AppManager.Instance.ProfileItems(string.Empty) ?? [];
-            var newLines = SelectMissingSeedLines(seedLines, existing).ToList();
+            var seedText = await File.ReadAllTextAsync(seedPath);
+            var preferencePath = Path.Combine(
+                AppContext.BaseDirectory,
+                RelativePreferencePath.Replace('/', Path.DirectorySeparatorChar));
+            var preferenceText = File.Exists(preferencePath)
+                ? await File.ReadAllTextAsync(preferencePath)
+                : string.Empty;
+            var bundleFingerprint = ComputeBundleFingerprint(seedText, preferenceText);
+            var statePath = Utils.GetConfigPath(MigrationStateFileName);
+            var previousState = LoadMigrationState(statePath);
+            if (previousState?.BundleFingerprint == bundleFingerprint)
+            {
+                return 0;
+            }
 
+            var seedLines = seedText.Split(["\r\n", "\n"], StringSplitOptions.None);
+            var currentSeedIdentities = GetSeedIdentities(seedLines);
+            var legacyMarkerExists = File.Exists(Utils.GetConfigPath(LegacyMarkerFileName));
+            var previouslyManaged = previousState?.ManagedSeedIdentities.ToHashSet(StringComparer.Ordinal)
+                ?? (legacyMarkerExists ? currentSeedIdentities.ToHashSet(StringComparer.Ordinal) : new HashSet<string>(StringComparer.Ordinal));
+
+            var existing = await AppManager.Instance.ProfileItems(string.Empty) ?? [];
+            var newLines = SelectMissingSeedLines(seedLines, existing, previouslyManaged).ToList();
             var imported = 0;
             if (newLines.Count > 0)
             {
@@ -50,23 +77,36 @@ public static class PrivateDefaultProfileSeeder
             }
 
             var preferencesApplied = 0;
-            var preferencePath = Path.Combine(
-                AppContext.BaseDirectory,
-                RelativePreferencePath.Replace('/', Path.DirectorySeparatorChar));
-            if (File.Exists(preferencePath))
+            var appliedDefaults = new Dictionary<string, string>(StringComparer.Ordinal);
+            var manifest = LoadPreferenceManifest(preferenceText);
+            if (manifest is not null)
             {
-                var manifest = LoadPreferenceManifest(await File.ReadAllTextAsync(preferencePath));
-                if (manifest is not null)
+                var currentProfiles = await AppManager.Instance.ProfileItems(string.Empty) ?? [];
+                foreach (var assignment in ResolvePreferenceAssignments(seedLines, currentProfiles, manifest))
                 {
-                    var currentProfiles = await AppManager.Instance.ProfileItems(string.Empty) ?? [];
-                    foreach (var assignment in ResolvePreferenceAssignments(seedLines, currentProfiles, manifest))
+                    var profile = currentProfiles.FirstOrDefault(x => x.IndexId == assignment.NodeId);
+                    if (profile is null || !BypassProfileManager.IsCompatible(profile, assignment.PreferredProfileId))
                     {
-                        var profile = currentProfiles.FirstOrDefault(x => x.IndexId == assignment.NodeId);
-                        if (profile is null || !BypassProfileManager.IsCompatible(profile, assignment.PreferredProfileId))
-                        {
-                            continue;
-                        }
+                        continue;
+                    }
 
+                    appliedDefaults[assignment.NodeId] = assignment.PreferredProfileId;
+                    var hasStoredChoice = BypassProfileManager.Instance.TryGetStoredPreferredProfileId(
+                        assignment.NodeId,
+                        out var currentStoredChoice);
+                    var currentChoice = hasStoredChoice
+                        ? currentStoredChoice
+                        : BypassProfileManager.DirectProfileId;
+
+                    var shouldApply = ShouldApplyPreferenceMigration(
+                        assignment.NodeId,
+                        currentChoice,
+                        hasStoredChoice,
+                        legacyMarkerExists,
+                        previousState);
+
+                    if (shouldApply)
+                    {
                         BypassProfileManager.Instance.SetPreferredProfileId(
                             assignment.NodeId,
                             assignment.PreferredProfileId);
@@ -75,37 +115,97 @@ public static class PrivateDefaultProfileSeeder
                 }
             }
 
-            Directory.CreateDirectory(Path.GetDirectoryName(markerPath)!);
-            await File.WriteAllTextAsync(
-                markerPath,
-                JsonSerializer.Serialize(new
-                {
-                    schema = "v2app.private-defaults/v1",
-                    imported,
-                    preferencesApplied,
-                    completedAtUtc = DateTimeOffset.UtcNow
-                }));
+            var state = new PrivateDefaultsMigrationState
+            {
+                Schema = MigrationSchema,
+                BundleFingerprint = bundleFingerprint,
+                AppliedDefaults = appliedDefaults,
+                ManagedSeedIdentities = currentSeedIdentities.ToList(),
+                CompletedAtUtc = DateTimeOffset.UtcNow
+            };
+            DurableStateFile.WriteAllTextAtomic(
+                statePath,
+                JsonSerializer.Serialize(state, new JsonSerializerOptions { WriteIndented = true }));
 
             Logging.SaveLog(
-                $"Private defaults seed complete imported={imported} preferences={preferencesApplied}");
+                $"Private defaults migration complete imported={imported} preferences={preferencesApplied} fingerprint={bundleFingerprint[..12]}");
             return imported;
         }
         catch (Exception ex)
         {
-            Logging.SaveLog("Private defaults seed failed", ex);
+            Logging.SaveLog("Private defaults migration failed", ex);
             return -1;
         }
     }
 
+    internal static bool ShouldApplyPreferenceMigration(
+        string nodeId,
+        string currentChoice,
+        bool hasStoredChoice,
+        bool legacyMarkerExists,
+        PrivateDefaultsMigrationState? previousState)
+    {
+        if (previousState is not null)
+        {
+            // Only advance an app default when the current value still equals the previous app
+            // default. A different value is a user override and must survive the migration.
+            return previousState.AppliedDefaults.TryGetValue(nodeId, out var oldDefault)
+                ? string.Equals(currentChoice, oldDefault, StringComparison.Ordinal)
+                : !hasStoredChoice;
+        }
+
+        // A legacy v1 marker has no provenance that can distinguish old defaults from user edits.
+        // Adopt the existing state without rewriting it; v2 state makes future updates decidable.
+        return !legacyMarkerExists && !hasStoredChoice;
+    }
+
+    internal static string ComputeBundleFingerprint(string seedText, string preferenceText)
+    {
+        var bytes = Encoding.UTF8.GetBytes(seedText + "\n--v2app-preferences--\n" + preferenceText);
+        return Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+    }
+
+    internal static PrivateDefaultsMigrationState? LoadMigrationState(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+        try
+        {
+            var state = JsonSerializer.Deserialize<PrivateDefaultsMigrationState>(File.ReadAllText(path));
+            return state?.Schema == MigrationSchema ? state : null;
+        }
+        catch (Exception ex)
+        {
+            var preserved = DurableStateFile.PreserveCorruptCopy(path);
+            Logging.SaveLog($"Private defaults migration state corrupt; preserved at {preserved ?? "(copy failed)"}", ex);
+            return null;
+        }
+    }
+
+    internal static IReadOnlyList<string> GetSeedIdentities(IEnumerable<string> lines)
+        => lines
+            .Select(line => line.Trim())
+            .Where(line => line.IsNotEmpty() && !line.StartsWith('#'))
+            .Select(line => FmtHandler.ResolveConfig(line, out _))
+            .Where(profile => profile is not null)
+            .Select(profile => PrivateDefaultRuntimePolicyManager.GetFunctionalIdentity(profile!))
+            .Where(identity => identity.IsNotEmpty())
+            .Select(identity => identity!)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
     internal static IReadOnlyList<string> SelectMissingSeedLines(
         IEnumerable<string> lines,
-        IEnumerable<ProfileItem> existingProfiles)
+        IEnumerable<ProfileItem> existingProfiles,
+        ISet<string>? previouslyManagedSeedIdentities = null)
     {
         var canonicalExisting = new HashSet<string>(
             existingProfiles
-                .Select(FmtHandler.GetShareUri)
-                .Where(uri => !uri.IsNullOrEmpty())
-                .Select(uri => uri!),
+                .Select(PrivateDefaultRuntimePolicyManager.GetFunctionalIdentity)
+                .Where(identity => identity.IsNotEmpty())
+                .Select(identity => identity!),
             StringComparer.Ordinal);
 
         var selected = new List<string>();
@@ -123,12 +223,15 @@ public static class PrivateDefaultProfileSeeder
                 continue;
             }
 
-            var canonical = FmtHandler.GetShareUri(candidate);
-            if (canonical.IsNullOrEmpty() || !canonicalExisting.Add(canonical!))
+            var canonical = PrivateDefaultRuntimePolicyManager.GetFunctionalIdentity(candidate);
+            if (canonical.IsNullOrEmpty()
+                || canonicalExisting.Contains(canonical!)
+                || previouslyManagedSeedIdentities?.Contains(canonical!) == true)
             {
                 continue;
             }
 
+            canonicalExisting.Add(canonical!);
             selected.Add(trimmed);
         }
 
@@ -200,7 +303,7 @@ public static class PrivateDefaultProfileSeeder
                 continue;
             }
 
-            var canonical = FmtHandler.GetShareUri(candidate);
+            var canonical = PrivateDefaultRuntimePolicyManager.GetFunctionalIdentity(candidate);
             if (canonical.IsNotEmpty())
             {
                 preferredByCanonical[canonical!] = preferredProfileId;
@@ -215,7 +318,7 @@ public static class PrivateDefaultProfileSeeder
                 continue;
             }
 
-            var canonical = FmtHandler.GetShareUri(profile);
+            var canonical = PrivateDefaultRuntimePolicyManager.GetFunctionalIdentity(profile);
             if (canonical.IsNullOrEmpty()
                 || !preferredByCanonical.TryGetValue(canonical!, out var preferredProfileId))
             {

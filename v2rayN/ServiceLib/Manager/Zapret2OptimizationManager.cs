@@ -118,9 +118,20 @@ public sealed class Zapret2OptimizationManager
                     progress?.Report(new(plan.Strategy.Id, plan.Strategy.Name, "TESTING", 0, plans.Count));
                 }
 
-                var localPorts = AllocateLocalPorts(plans.Count);
-                var preparations = await Task.WhenAll(plans.Select((plan, index) =>
-                    PrepareRuntimeAsync(plan, localPorts[index], repetitions, cancellationToken)));
+                var localPortLeases = AllocateLocalPortLeases(plans.Count);
+                RuntimePreparation[] preparations;
+                try
+                {
+                    preparations = await Task.WhenAll(plans.Select((plan, index) =>
+                        PrepareRuntimeAsync(plan, localPortLeases[index], repetitions, cancellationToken)));
+                }
+                finally
+                {
+                    foreach (var lease in localPortLeases)
+                    {
+                        lease.Dispose();
+                    }
+                }
                 var runtimes = preparations.Where(x => x.Runtime is not null).Select(x => x.Runtime!).ToList();
                 unsupported.AddRange(preparations.Where(x => x.Error is not null).Select(x => x.Error!));
 
@@ -264,13 +275,15 @@ public sealed class Zapret2OptimizationManager
 
     private static async Task<RuntimePreparation> PrepareRuntimeAsync(
         Plan plan,
-        int localPort,
+        OwnedLocalPortLease localPortLease,
         int repetitions,
         CancellationToken cancellationToken)
     {
         ProcessService? processService = null;
         try
         {
+            localPortLease.ReleaseForHandoff();
+            var localPort = localPortLease.Port;
             var config = JsonUtils.DeepCopy(AppManager.Instance.Config)
                 ?? throw new InvalidOperationException("Could not clone settings for W2 strategy test.");
             config.TunModeItem.EnableTun = false;
@@ -472,21 +485,28 @@ public sealed class Zapret2OptimizationManager
         return false;
     }
 
-    internal static IReadOnlyList<int> AllocateLocalPorts(int count)
+    internal static IReadOnlyList<OwnedLocalPortLease> AllocateLocalPortLeases(int count)
     {
-        var ports = new List<int>(count);
+        var leases = new List<OwnedLocalPortLease>(count);
         var next = Math.Max(1024, AppManager.Instance.GetLocalPort(EInboundProtocol.speedtest) + 512);
-        for (var i = 0; i < count; i++)
+        try
         {
-            var port = Utils.GetFreePort(next);
-            while (ports.Contains(port))
+            for (var i = 0; i < count; i++)
             {
-                port = Utils.GetFreePort(port + 1);
+                var lease = OwnedLocalPortLease.ReservePreferred(next);
+                leases.Add(lease);
+                next = Math.Min(65535, lease.Port + 1);
             }
-            ports.Add(port);
-            next = port + 1;
+            return leases;
         }
-        return ports;
+        catch
+        {
+            foreach (var lease in leases)
+            {
+                lease.Dispose();
+            }
+            throw;
+        }
     }
 
     private static async Task<IPAddress?> ResolveCurrentEndpointAsync(string address, CancellationToken cancellationToken)

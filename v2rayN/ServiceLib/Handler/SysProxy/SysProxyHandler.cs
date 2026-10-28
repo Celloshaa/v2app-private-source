@@ -11,6 +11,11 @@ public static class SysProxyHandler
 
         if (forceDisable && type != ESysProxyType.Unchanged)
         {
+            if (Utils.IsWindows() && LifecycleGuardManager.Instance.ReleaseProxyOwnership())
+            {
+                _pacManager.Value.Stop();
+                return true;
+            }
             type = ESysProxyType.ForcedClear;
         }
 
@@ -24,9 +29,9 @@ public static class SysProxyHandler
             switch (type)
             {
                 case ESysProxyType.ForcedChange when Utils.IsWindows():
+                    LifecycleGuardManager.Instance.BeginProxyOwnership();
                     var (strProxy, strExceptions) = GetWindowsProxyString(config, port);
                     ProxySettingWindows.SetProxy(strProxy, strExceptions, 2);
-                    LifecycleGuardManager.Instance.MarkProxyOwned(true);
                     break;
 
                 case ESysProxyType.ForcedChange when Utils.IsLinux():
@@ -41,7 +46,7 @@ public static class SysProxyHandler
 
                 case ESysProxyType.ForcedClear when Utils.IsWindows():
                     ProxySettingWindows.UnsetProxy();
-                    LifecycleGuardManager.Instance.MarkProxyOwned(false);
+                    LifecycleGuardManager.Instance.ClearProxyOwnership();
                     break;
 
                 case ESysProxyType.ForcedClear when Utils.IsLinux():
@@ -53,8 +58,8 @@ public static class SysProxyHandler
                     break;
 
                 case ESysProxyType.Pac when Utils.IsWindows():
+                    LifecycleGuardManager.Instance.BeginProxyOwnership();
                     await SetWindowsProxyPac(port);
-                    LifecycleGuardManager.Instance.MarkProxyOwned(true);
                     break;
             }
 

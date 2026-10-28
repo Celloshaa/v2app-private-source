@@ -68,7 +68,7 @@ internal static class Program
             return 0;
         }
 
-        ClearOwnedProxy(state);
+        RestoreOwnedProxy(state);
         if (state.TunOwned)
         {
             RemoveOwnedTunConservatively(state);
@@ -106,15 +106,11 @@ internal static class Program
         }
     }
 
-    private static void ClearOwnedProxy(GuardState state)
+    private static void RestoreOwnedProxy(GuardState state)
     {
         try
         {
-            // Only undo proxy state that this exact app instance deliberately owned.
-            // A different portable V2App may legitimately use the same loopback port, so
-            // an external core is a hard boundary: prefer leaving proxy state untouched
-            // over breaking another live connection during crash cleanup.
-            if (!state.ProxyOwned || HasExternalCoreProcess(state.AppBaseDirectory))
+            if (!state.ProxyOwned)
             {
                 return;
             }
@@ -125,26 +121,32 @@ internal static class Program
                 return;
             }
 
+            var proxyEnable = Convert.ToInt32(key.GetValue("ProxyEnable") ?? 0);
             var proxyServer = key.GetValue("ProxyServer")?.ToString() ?? string.Empty;
             var autoConfigUrl = key.GetValue("AutoConfigURL")?.ToString() ?? string.Empty;
-            var ownsNamedProxy = MentionsOwnedLoopback(proxyServer, state.ProxyPort);
+            var ownsNamedProxy = proxyEnable != 0 && MentionsOwnedLoopback(proxyServer, state.ProxyPort);
             var ownsPac = MentionsOwnedLoopback(autoConfigUrl, state.PacPort);
 
+            // Never overwrite a proxy another actor installed after this V2App instance.
             if (!ownsNamedProxy && !ownsPac)
             {
                 return;
             }
 
-            if (ownsNamedProxy)
+            if (state.PreviousProxyCaptured)
             {
-                key.SetValue("ProxyEnable", 0, RegistryValueKind.DWord);
-                key.SetValue("ProxyServer", string.Empty, RegistryValueKind.String);
-                key.SetValue("ProxyOverride", string.Empty, RegistryValueKind.String);
+                RestoreRegistryValue(key, "ProxyEnable", state.PreviousProxyEnable, RegistryValueKind.DWord);
+                RestoreRegistryValue(key, "ProxyServer", state.PreviousProxyServer, RegistryValueKind.String);
+                RestoreRegistryValue(key, "ProxyOverride", state.PreviousProxyOverride, RegistryValueKind.String);
+                RestoreRegistryValue(key, "AutoConfigURL", state.PreviousAutoConfigUrl, RegistryValueKind.String);
             }
-
-            if (ownsPac)
+            else
             {
-                key.SetValue("AutoConfigURL", string.Empty, RegistryValueKind.String);
+                // Backward-compatible cleanup for state created before proxy snapshots existed.
+                key.SetValue("ProxyEnable", 0, RegistryValueKind.DWord);
+                key.DeleteValue("ProxyServer", false);
+                key.DeleteValue("ProxyOverride", false);
+                key.DeleteValue("AutoConfigURL", false);
             }
 
             InternetSetOption(nint.Zero, InternetOptionSettingsChanged, nint.Zero, 0);
@@ -153,6 +155,16 @@ internal static class Program
         catch
         {
         }
+    }
+
+    private static void RestoreRegistryValue(RegistryKey key, string name, object? value, RegistryValueKind kind)
+    {
+        if (value is null)
+        {
+            key.DeleteValue(name, false);
+            return;
+        }
+        key.SetValue(name, value, kind);
     }
 
     private static bool MentionsOwnedLoopback(string value, int port)
@@ -269,5 +281,10 @@ internal static class Program
         public string AppBaseDirectory { get; set; } = string.Empty;
         public bool TunOwned { get; set; }
         public bool ProxyOwned { get; set; }
+        public bool PreviousProxyCaptured { get; set; }
+        public int? PreviousProxyEnable { get; set; }
+        public string? PreviousProxyServer { get; set; }
+        public string? PreviousProxyOverride { get; set; }
+        public string? PreviousAutoConfigUrl { get; set; }
     }
 }

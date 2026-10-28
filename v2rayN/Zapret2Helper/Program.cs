@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
@@ -15,6 +16,19 @@ internal static class Program
     private static readonly Regex TokenRegex = new("^[A-Za-z0-9_.-]+$", RegexOptions.CultureInvariant);
     private static readonly Regex PositionsRegex = new("^[A-Za-z0-9,+\\-]+$", RegexOptions.CultureInvariant);
     private static readonly Regex LuaDesyncRegex = new("^[A-Za-z0-9_.,+\\-=#:]+$", RegexOptions.CultureInvariant);
+    private static readonly Regex W2RequestFileRegex = new(
+        "^zapret2-w2-(?<id>[a-f0-9]{32})-request\\.json$",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    private static readonly IReadOnlyDictionary<string, string> TrustedRuntimeSha256 =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["winws2.exe"] = "BA4CECCDEA3576DA0A0991A50D7893EA911DE197281338132DBEC02A5B2FCF58",
+            ["cygwin1.dll"] = "103104A52E5293CE418944725DF19E2BF81AD9269B9A120D71D39028E821499B",
+            ["WinDivert.dll"] = "16ABD6A029E65557C6A309BEA7B13BF81FFF4E193567582E1CDDBF6719F323E0",
+            ["WinDivert64.sys"] = "8DA085332782708D8767BCACE5327A6EC7283C17CFB85E40B03CD2323A90DDC2",
+            [Path.Combine("lua", "zapret-lib.lua")] = "6BF528FEF1F0FC3C65E189216FC8A06BB873F6E25D1C29D2BFA4695A09B73440",
+            [Path.Combine("lua", "zapret-antidpi.lua")] = "6D1FA9168E5DE1682FEF91FD174F68B58C50F6739EF00F42CA7DB2B940B6246D"
+        };
     private static readonly HashSet<string> AllowedLuaFunctions = new(StringComparer.Ordinal)
     {
         "tcpseg", "multisplit", "multidisorder", "fake", "drop"
@@ -107,7 +121,11 @@ internal static class Program
         var started = new List<(HelperRequest Request, string Path)>();
         try
         {
-            foreach (var path in batch.RequestPaths.Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase))
+            var batchDirectory = Path.GetDirectoryName(Path.GetFullPath(batchPath))
+                ?? throw new InvalidDataException("Zapret2 W2 batch directory is unavailable.");
+            foreach (var path in batch.RequestPaths
+                         .Select(path => ValidateBatchRequestPath(batchDirectory, path))
+                         .Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 var request = ReadRequest(path);
                 if (!request.TestSession)
@@ -176,7 +194,11 @@ internal static class Program
         var batch = JsonSerializer.Deserialize<HelperBatch>(File.ReadAllText(batchPath))
             ?? throw new InvalidDataException("Zapret2 W2 batch file is empty.");
         string? runtimePath = null;
-        foreach (var path in batch.RequestPaths.Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase))
+        var batchDirectory = Path.GetDirectoryName(Path.GetFullPath(batchPath))
+            ?? throw new InvalidDataException("Zapret2 W2 batch directory is unavailable.");
+        foreach (var path in batch.RequestPaths
+                     .Select(path => ValidateBatchRequestPath(batchDirectory, path))
+                     .Distinct(StringComparer.OrdinalIgnoreCase))
         {
             if (!File.Exists(path))
             {
@@ -232,8 +254,8 @@ internal static class Program
         var request = JsonSerializer.Deserialize<HelperRequest>(File.ReadAllText(requestPath))
             ?? throw new InvalidDataException("Zapret2 helper request is empty.");
 
-        request.RuntimePath = Path.GetFullPath(request.RuntimePath);
-        request.StatePath = Path.GetFullPath(request.StatePath);
+        request.RuntimePath = GetTrustedRuntimePath();
+        request.StatePath = GetOwnedStatePath(requestPath);
 
         if (request.Port is <= 0 or >= 65536)
         {
@@ -307,14 +329,12 @@ internal static class Program
 
         foreach (var luaDesync in request.LuaDesync)
         {
-            if (!LuaDesyncRegex.IsMatch(luaDesync))
+            var luaError = string.Empty;
+            if (!LuaDesyncRegex.IsMatch(luaDesync) || !TryValidateLuaDesync(luaDesync, out luaError))
             {
-                throw new InvalidDataException("Invalid Zapret2 Lua desync expression.");
-            }
-            var function = luaDesync.Split(':', 2)[0];
-            if (!AllowedLuaFunctions.Contains(function))
-            {
-                throw new InvalidDataException($"Unsupported Zapret2 Lua function: {function}");
+                throw new InvalidDataException(string.IsNullOrEmpty(luaError)
+                    ? "Invalid Zapret2 Lua desync expression."
+                    : luaError);
             }
         }
 
@@ -332,6 +352,169 @@ internal static class Program
         }
     }
 
+
+    private static string GetTrustedRuntimePath()
+    {
+        var helperPath = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(helperPath))
+        {
+            throw new InvalidOperationException("Zapret2 helper executable path is unavailable.");
+        }
+
+        var helperDirectory = Path.GetDirectoryName(Path.GetFullPath(helperPath))
+            ?? throw new InvalidOperationException("Zapret2 helper directory is unavailable.");
+        return Path.GetFullPath(Path.Combine(helperDirectory, "runtime"));
+    }
+
+    private static string GetOwnedStatePath(string requestPath)
+    {
+        var fullRequestPath = Path.GetFullPath(requestPath);
+        var directory = Path.GetDirectoryName(fullRequestPath)
+            ?? throw new InvalidDataException("Zapret2 request directory is unavailable.");
+        var fileName = Path.GetFileName(fullRequestPath);
+        if (fileName.Equals("zapret2-helper-request.json", StringComparison.OrdinalIgnoreCase))
+        {
+            return Path.Combine(directory, "zapret2-helper-state.json");
+        }
+
+        var match = W2RequestFileRegex.Match(fileName);
+        if (!match.Success)
+        {
+            throw new InvalidDataException("Zapret2 request filename is not owned by V2App.");
+        }
+
+        return Path.Combine(directory, $"zapret2-w2-{match.Groups["id"].Value}-state.json");
+    }
+
+    private static string ValidateBatchRequestPath(string batchDirectory, string requestPath)
+    {
+        var fullBatchDirectory = Path.GetFullPath(batchDirectory)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var fullRequestPath = Path.GetFullPath(requestPath);
+        var requestDirectory = Path.GetDirectoryName(fullRequestPath)?
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (!string.Equals(fullBatchDirectory, requestDirectory, StringComparison.OrdinalIgnoreCase)
+            || !W2RequestFileRegex.IsMatch(Path.GetFileName(fullRequestPath)))
+        {
+            throw new InvalidDataException("Zapret2 W2 batch request path is outside the owned batch directory.");
+        }
+        return fullRequestPath;
+    }
+
+    private static void VerifyTrustedRuntime(string runtimePath)
+    {
+        foreach (var entry in TrustedRuntimeSha256)
+        {
+            var path = Path.Combine(runtimePath, entry.Key);
+            if (!File.Exists(path))
+            {
+                throw new FileNotFoundException("Bundled Zapret2 runtime file is missing.", path);
+            }
+
+            using var stream = File.OpenRead(path);
+            var actual = Convert.ToHexString(SHA256.HashData(stream));
+            if (!CryptographicOperations.FixedTimeEquals(
+                    Convert.FromHexString(actual),
+                    Convert.FromHexString(entry.Value)))
+            {
+                throw new InvalidDataException($"Bundled Zapret2 runtime file failed integrity verification: {entry.Key}");
+            }
+        }
+    }
+
+    private static bool TryValidateLuaDesync(string expression, out string error)
+    {
+        error = string.Empty;
+        var parts = expression.Split(':', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length == 0 || !AllowedLuaFunctions.Contains(parts[0]))
+        {
+            error = "Unsupported Zapret2 Lua function.";
+            return false;
+        }
+
+        var function = parts[0];
+        var options = parts.Skip(1).ToList();
+        if (function == "drop")
+        {
+            if (options.Count == 0) return true;
+            error = "drop does not accept options.";
+            return false;
+        }
+
+        if (function == "fake")
+        {
+            var sawBlob = false;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var option in options)
+            {
+                if (!option.Contains('='))
+                {
+                    if (option is not ("tcp_md5" or "badsum" or "tcp_ts_up"))
+                    {
+                        error = $"Unsupported fake flag: {option}";
+                        return false;
+                    }
+                    continue;
+                }
+                if (!TrySplitOption(option, out var key, out var value) || !seen.Add(key))
+                {
+                    error = "Invalid or duplicate fake option.";
+                    return false;
+                }
+                switch (key)
+                {
+                    case "blob" when value == "fake_default_tls": sawBlob = true; break;
+                    case "repeats" when int.TryParse(value, out var repeats) && repeats is >= 1 and <= 1000: break;
+                    case "tcp_seq" or "tcp_ack" or "tcp_ts" when int.TryParse(value, out var numeric) && numeric is >= -1_000_000 and <= 1_000_000: break;
+                    case "tcp_flags_unset" when value == "ACK": break;
+                    case "tcp_flags_set" when value == "SYN": break;
+                    default:
+                        error = $"Unsupported fake option: {key}";
+                        return false;
+                }
+            }
+            if (!sawBlob) error = "fake requires blob=fake_default_tls.";
+            return sawBlob;
+        }
+
+        var sawPos = false;
+        var seenSplit = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var option in options)
+        {
+            if (!TrySplitOption(option, out var key, out var value) || !seenSplit.Add(key))
+            {
+                error = $"Invalid or duplicate {function} option.";
+                return false;
+            }
+            switch (key)
+            {
+                case "pos" when PositionsRegex.IsMatch(value): sawPos = true; break;
+                case "seqovl" when PositionsRegex.IsMatch(value): break;
+                case "ip_id" when function == "tcpseg" && value is ("rnd" or "seq" or "zero"): break;
+                case "repeats" when function == "tcpseg" && int.TryParse(value, out var repeats) && repeats is >= 1 and <= 1000: break;
+                default:
+                    error = $"Unsupported {function} option: {key}";
+                    return false;
+            }
+        }
+        if (!sawPos) error = $"{function} requires pos=...";
+        return sawPos;
+    }
+
+    private static bool TrySplitOption(string option, out string key, out string value)
+    {
+        var index = option.IndexOf('=');
+        if (index <= 0 || index == option.Length - 1)
+        {
+            key = string.Empty;
+            value = string.Empty;
+            return false;
+        }
+        key = option[..index];
+        value = option[(index + 1)..];
+        return true;
+    }
+
     private static int Start(
         HelperRequest request,
         string requestPath,
@@ -345,20 +528,12 @@ internal static class Program
 
         Stop(request, removeDriver: !request.TestSession, sweepRuntimeProcesses: !request.TestSession);
 
+        VerifyTrustedRuntime(request.RuntimePath);
         var winws = Path.Combine(request.RuntimePath, "winws2.exe");
-        var cygwin = Path.Combine(request.RuntimePath, "cygwin1.dll");
         var winDivertDll = Path.Combine(request.RuntimePath, "WinDivert.dll");
         var winDivertDriver = Path.Combine(request.RuntimePath, "WinDivert64.sys");
         var luaLib = Path.Combine(request.RuntimePath, "lua", "zapret-lib.lua");
         var luaAnti = Path.Combine(request.RuntimePath, "lua", "zapret-antidpi.lua");
-
-        foreach (var path in new[] { winws, cygwin, winDivertDll, winDivertDriver, luaLib, luaAnti })
-        {
-            if (!File.Exists(path))
-            {
-                throw new FileNotFoundException("Bundled Zapret2 runtime file is missing.", path);
-            }
-        }
 
         var existingDriver = GetWinDivertImagePath();
         if (existingDriver is not null
@@ -498,8 +673,10 @@ internal static class Program
         {
             var batch = JsonSerializer.Deserialize<HelperBatch>(File.ReadAllText(watchPath))
                 ?? throw new InvalidDataException("Zapret2 W2 watch batch is empty.");
+            var batchDirectory = Path.GetDirectoryName(Path.GetFullPath(watchPath))
+                ?? throw new InvalidDataException("Zapret2 W2 watch directory is unavailable.");
             var requests = batch.RequestPaths
-                .Select(Path.GetFullPath)
+                .Select(path => ValidateBatchRequestPath(batchDirectory, path))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .Select(ReadRequest)
                 .ToList();
@@ -777,7 +954,9 @@ internal static class Program
 
     private sealed class HelperRequest
     {
+        [JsonIgnore]
         public string RuntimePath { get; set; } = string.Empty;
+        [JsonIgnore]
         public string StatePath { get; set; } = string.Empty;
         public int OwnerPid { get; set; }
         public long OwnerStartTimeUtcTicks { get; set; }

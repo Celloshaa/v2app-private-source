@@ -4,6 +4,8 @@ namespace ServiceLib.Handler;
 
 public static class ConfigHandler
 {
+    internal static ESysProxyType DefaultSystemProxyType => ESysProxyType.ForcedChange;
+
     private static readonly string _configRes = Global.ConfigFileName;
     private static readonly string _tag = "ConfigHandler";
 
@@ -50,7 +52,7 @@ public static class ConfigHandler
                 LocalPort = Global.DefaultSocksPort,
                 UdpEnabled = true,
                 SniffingEnabled = true,
-                RouteOnly = true,
+                RouteOnly = false,
             };
 
             config.Inbound.Add(inItem);
@@ -166,7 +168,7 @@ public static class ConfigHandler
         };
         config.ClashUIItem ??= new();
         config.ClashUIItem.ConnectionsColumnItem ??= [];
-        config.SystemProxyItem ??= new() { SysProxyType = ESysProxyType.Unchanged };
+        config.SystemProxyItem ??= new() { SysProxyType = DefaultSystemProxyType };
         config.WebDavItem ??= new();
         config.CheckUpdateItem ??= new();
         config.Fragment4RayItem ??= new()

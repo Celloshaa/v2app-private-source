@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace ServiceLib.Models.Dto;
 
 public sealed class Zapret2ProfileDefinition
@@ -15,6 +17,16 @@ public sealed class Zapret2ProfileDefinition
     public string AddressFamily { get; set; } = "ipv4";
     public string DestinationScope { get; set; } = "node";
     public string InterfaceName { get; set; } = string.Empty;
+    public List<string> LuaDesync { get; set; } = [];
+
+    [JsonIgnore]
+    public string LuaDesyncText
+    {
+        get => string.Join(Environment.NewLine, LuaDesync);
+        set => LuaDesync = (value ?? string.Empty)
+            .Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToList();
+    }
 
     public Zapret2ProfileDefinition Clone()
     {
@@ -32,7 +44,8 @@ public sealed class Zapret2ProfileDefinition
             FixedPort = FixedPort,
             AddressFamily = AddressFamily,
             DestinationScope = DestinationScope,
-            InterfaceName = InterfaceName
+            InterfaceName = InterfaceName,
+            LuaDesync = [.. LuaDesync]
         };
     }
 }
@@ -41,7 +54,7 @@ public sealed record Zapret2ProfileValidationResult(bool Success, string Message
 
 public sealed class Zapret2ProfileExport
 {
-    public string Schema { get; set; } = "v2app.zapret2-profile/v1";
+    public string Schema { get; set; } = "v2app.zapret2-profile/v2";
     public Zapret2ProfileDefinition Profile { get; set; } = new();
 }
 
@@ -51,24 +64,4 @@ public enum BypassTestStatus
     Timeout,
     Fail,
     Error
-}
-
-public sealed record BypassTestResult(
-    string ProfileId,
-    string ProfileName,
-    BypassTestStatus Status,
-    long ElapsedMs,
-    string Evidence);
-
-public sealed record BypassAutoTestRunResult(
-    IReadOnlyList<BypassTestResult> Results,
-    bool RestoredPreviousConnection,
-    string Summary);
-
-public sealed class BypassTestCandidateItem
-{
-    public string ProfileId { get; set; } = string.Empty;
-    public string Name { get; set; } = string.Empty;
-    public bool IsSelected { get; set; }
-    public bool CanToggle { get; set; } = true;
 }

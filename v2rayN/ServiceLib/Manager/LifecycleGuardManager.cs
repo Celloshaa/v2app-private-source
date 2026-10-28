@@ -6,6 +6,7 @@ public sealed class LifecycleGuardManager
     private static readonly Lazy<LifecycleGuardManager> LazyInstance = new(() => new LifecycleGuardManager());
     private bool _tunOwned;
     private bool _proxyOwned;
+    private ProxySnapshot? _previousProxySnapshot;
 
     public static LifecycleGuardManager Instance => LazyInstance.Value;
 
@@ -37,6 +38,7 @@ public sealed class LifecycleGuardManager
 
             _tunOwned = false;
             _proxyOwned = false;
+            _previousProxySnapshot = null;
             WriteState();
 
             var psi = new ProcessStartInfo
@@ -84,27 +86,113 @@ public sealed class LifecycleGuardManager
         }
     }
 
-    public void MarkProxyOwned(bool owned)
+    public void BeginProxyOwnership()
     {
-        if (!Utils.IsWindows())
+        if (!OperatingSystem.IsWindows())
         {
             return;
         }
 
         try
         {
-            if (!File.Exists(GetStatePath()))
+            if (!File.Exists(GetStatePath()) || _proxyOwned)
             {
                 return;
             }
 
-            _proxyOwned = owned;
+            var snapshot = ServiceLib.Handler.SysProxy.ProxySettingWindows.CaptureSnapshot();
+            _previousProxySnapshot = new ProxySnapshot(
+                snapshot.ProxyEnable,
+                snapshot.ProxyServer,
+                snapshot.ProxyOverride,
+                snapshot.AutoConfigUrl);
+            // Record ownership intent before mutating WinINet so a crash between the two operations
+            // can still restore the previous proxy if the candidate endpoint became current.
+            _proxyOwned = true;
             WriteState();
         }
         catch (Exception ex)
         {
-            Logging.SaveLog("Lifecycle guard proxy state", ex);
+            Logging.SaveLog("Lifecycle guard proxy capture", ex);
         }
+    }
+
+    public bool ReleaseProxyOwnership()
+    {
+        if (!OperatingSystem.IsWindows() || !_proxyOwned)
+        {
+            return false;
+        }
+
+        try
+        {
+            var currentWindows = ServiceLib.Handler.SysProxy.ProxySettingWindows.CaptureSnapshot();
+            var current = new ProxySnapshot(
+                currentWindows.ProxyEnable,
+                currentWindows.ProxyServer,
+                currentWindows.ProxyOverride,
+                currentWindows.AutoConfigUrl);
+            if (CurrentProxyMatchesOwnedEndpoint(current))
+            {
+                if (_previousProxySnapshot is not null)
+                {
+                    _ = ServiceLib.Handler.SysProxy.ProxySettingWindows.RestoreSnapshot(
+                        new ServiceLib.Handler.SysProxy.ProxySettingWindows.ProxySnapshot(
+                            _previousProxySnapshot.ProxyEnable,
+                            _previousProxySnapshot.ProxyServer,
+                            _previousProxySnapshot.ProxyOverride,
+                            _previousProxySnapshot.AutoConfigUrl));
+                }
+                else
+                {
+                    _ = ServiceLib.Handler.SysProxy.ProxySettingWindows.UnsetProxy();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Logging.SaveLog("Lifecycle guard proxy restore", ex);
+        }
+        finally
+        {
+            _proxyOwned = false;
+            _previousProxySnapshot = null;
+            WriteState();
+        }
+
+        // Ownership was handled even when another actor had already replaced the current proxy;
+        // in that case leaving the newer external state untouched is the correct release behavior.
+        return true;
+    }
+
+    public void ClearProxyOwnership()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        _proxyOwned = false;
+        _previousProxySnapshot = null;
+        WriteState();
+    }
+
+    private static bool CurrentProxyMatchesOwnedEndpoint(ProxySnapshot snapshot)
+    {
+        var proxyPort = AppManager.Instance.GetLocalPort(EInboundProtocol.socks);
+        var pacPort = AppManager.Instance.GetLocalPort(EInboundProtocol.pac);
+        return ((snapshot.ProxyEnable ?? 0) != 0 && MentionsOwnedLoopback(snapshot.ProxyServer, proxyPort))
+            || MentionsOwnedLoopback(snapshot.AutoConfigUrl, pacPort);
+    }
+
+    private static bool MentionsOwnedLoopback(string? value, int port)
+    {
+        if (port <= 0 || string.IsNullOrWhiteSpace(value))
+        {
+            return false;
+        }
+        return value.Contains($"127.0.0.1:{port}", StringComparison.OrdinalIgnoreCase)
+            || value.Contains($"localhost:{port}", StringComparison.OrdinalIgnoreCase);
     }
 
     public void CompleteNormalShutdown()
@@ -139,7 +227,12 @@ public sealed class LifecycleGuardManager
             PacPort = AppManager.Instance.GetLocalPort(EInboundProtocol.pac),
             AppBaseDirectory = AppContext.BaseDirectory,
             TunOwned = _tunOwned,
-            ProxyOwned = _proxyOwned
+            ProxyOwned = _proxyOwned,
+            PreviousProxyCaptured = _previousProxySnapshot is not null,
+            PreviousProxyEnable = _previousProxySnapshot?.ProxyEnable,
+            PreviousProxyServer = _previousProxySnapshot?.ProxyServer,
+            PreviousProxyOverride = _previousProxySnapshot?.ProxyOverride,
+            PreviousAutoConfigUrl = _previousProxySnapshot?.AutoConfigUrl
         };
 
         var path = GetStatePath();
@@ -170,6 +263,12 @@ public sealed class LifecycleGuardManager
     private static string GetHelperPath()
         => Path.Combine(Utils.GetBinPath(string.Empty), "lifecycle", "v2rayN.LifecycleHelper.exe");
 
+    private sealed record ProxySnapshot(
+        int? ProxyEnable,
+        string? ProxyServer,
+        string? ProxyOverride,
+        string? AutoConfigUrl);
+
     private sealed class LifecycleGuardState
     {
         public int OwnerPid { get; set; }
@@ -179,5 +278,10 @@ public sealed class LifecycleGuardManager
         public string AppBaseDirectory { get; set; } = string.Empty;
         public bool TunOwned { get; set; }
         public bool ProxyOwned { get; set; }
+        public bool PreviousProxyCaptured { get; set; }
+        public int? PreviousProxyEnable { get; set; }
+        public string? PreviousProxyServer { get; set; }
+        public string? PreviousProxyOverride { get; set; }
+        public string? PreviousAutoConfigUrl { get; set; }
     }
 }

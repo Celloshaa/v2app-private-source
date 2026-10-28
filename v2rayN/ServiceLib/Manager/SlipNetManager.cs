@@ -88,15 +88,17 @@ public sealed class SlipNetManager
             var listenHost = NormalizeListenHost(extra.SlipNetHost);
             var bridgeHost = ResolveBridgeHost(listenHost);
             _updateFunc = updateFunc;
-            LocalPort = extra.SlipNetPort is > 0 and < 65536
-                ? extra.SlipNetPort.Value
-                : Utils.GetFreePort(PreferredPort);
+            using var portLease = extra.SlipNetPort is > 0 and < 65536
+                ? OwnedLocalPortLease.ReserveExact(extra.SlipNetPort.Value)
+                : OwnedLocalPortLease.ReservePreferred(PreferredPort);
+            LocalPort = portLease.Port;
             await EmitStageAsync("starting_slipnet");
 
             var startInfo = CreateConnectStartInfo(runtime, node, listenHost, LocalPort);
             var process = CreateProcess(startInfo, node.Address, updateFunc);
             try
             {
+                portLease.ReleaseForHandoff();
                 if (!process.Start())
                 {
                     process.Dispose();

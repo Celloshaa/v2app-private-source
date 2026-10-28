@@ -83,16 +83,27 @@ public sealed class BypassProfileManager
         lock (_sync)
         {
             EnsureLoaded();
-            if (profileId == DirectProfileId)
-            {
-                _preferences!.Remove(nodeId);
-            }
-            else
-            {
-                _preferences![nodeId] = profileId;
-            }
-
+            // Persist Direct explicitly too. Absence now means "no user/app preference has ever
+            // been recorded", which lets versioned default migrations distinguish a real Direct
+            // choice from an uninitialized node.
+            _preferences![nodeId] = profileId;
             Save();
+        }
+    }
+
+
+    internal bool TryGetStoredPreferredProfileId(string nodeId, out string profileId)
+    {
+        profileId = string.Empty;
+        if (nodeId.IsNullOrEmpty())
+        {
+            return false;
+        }
+
+        lock (_sync)
+        {
+            EnsureLoaded();
+            return _preferences!.TryGetValue(nodeId, out profileId!) && profileId.IsNotEmpty();
         }
     }
 
@@ -167,7 +178,8 @@ public sealed class BypassProfileManager
         }
         catch (Exception ex)
         {
-            Logging.SaveLog("BypassProfileManager load", ex);
+            var preserved = DurableStateFile.PreserveCorruptCopy(path);
+            Logging.SaveLog($"BypassProfileManager load failed; corrupt state preserved at {preserved ?? "(copy failed)"}", ex);
             _preferences = new(StringComparer.Ordinal);
         }
     }
@@ -176,6 +188,6 @@ public sealed class BypassProfileManager
     {
         var path = Utils.GetConfigPath(PreferenceFileName);
         var json = JsonSerializer.Serialize(_preferences, new JsonSerializerOptions { WriteIndented = true });
-        File.WriteAllText(path, json);
+        DurableStateFile.WriteAllTextAtomic(path, json);
     }
 }

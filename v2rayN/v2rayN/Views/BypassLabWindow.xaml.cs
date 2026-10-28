@@ -25,7 +25,6 @@ public partial class BypassLabWindow
 
         Loaded += Window_Loaded;
         lstProfiles.SelectionChanged += (_, _) => UpdateEditorState();
-        gridResults.SelectionChanged += (_, _) => UpdateResultState();
 
         btnNew.Click += (_, _) =>
         {
@@ -51,14 +50,9 @@ public partial class BypassLabWindow
         });
         btnUseProfile.Click += (_, _) => RunUiAction(ViewModel.UseSelectedProfile);
 
-        btnRunTests.Click += async (_, _) => await RunTests();
-        btnCancelTests.Click += (_, _) => ViewModel.CancelTests();
-        btnUseResult.Click += (_, _) => RunUiAction(ViewModel.UseSelectedResult);
-        btnUseDirect.Click += (_, _) => RunUiAction(ViewModel.UseDirect);
 
         btnTestAllConnections.Click += async (_, _) => await RunAllConnections();
         btnCancelMatrix.Click += (_, _) => ViewModel.CancelTests();
-        btnConnectBest.Click += async (_, _) => await RunMatrixAction(ViewModel.ConnectBestAsync);
         btnStopConnection.Click += async (_, _) => await RunMatrixAction(ViewModel.StopConnectionAsync);
         btnClose.Click += (_, _) => Close();
     }
@@ -68,25 +62,6 @@ public partial class BypassLabWindow
         await ViewModel.InitializeAsync();
         tabs.SelectedIndex = _openTestTab ? 0 : 1;
         UpdateEditorState();
-        UpdateResultState();
-    }
-
-    private async Task RunTests()
-    {
-        try
-        {
-            btnRunTests.IsEnabled = false;
-            await ViewModel.RunTestsAsync();
-        }
-        catch (Exception ex)
-        {
-            ViewModel.StatusText = ex.Message;
-        }
-        finally
-        {
-            btnRunTests.IsEnabled = true;
-            UpdateResultState();
-        }
     }
 
     private async Task RunAllConnections()
@@ -160,7 +135,6 @@ public partial class BypassLabWindow
         try
         {
             btnTestAllConnections.IsEnabled = false;
-            btnConnectBest.IsEnabled = false;
             btnStopConnection.IsEnabled = false;
             await action();
         }
@@ -172,14 +146,8 @@ public partial class BypassLabWindow
         {
             btnTestAllConnections.IsEnabled = !ViewModel.IsTesting;
             btnCancelMatrix.IsEnabled = ViewModel.IsTesting;
-            btnConnectBest.IsEnabled = !ViewModel.IsTesting;
             btnStopConnection.IsEnabled = !ViewModel.IsTesting;
         }
-    }
-
-    private void UpdateResultState()
-    {
-        btnUseResult.IsEnabled = ViewModel.SelectedResult?.Status == BypassTestStatus.Pass;
     }
 
     private void UpdateEditorState()

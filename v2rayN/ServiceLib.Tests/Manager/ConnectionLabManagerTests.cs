@@ -233,7 +233,10 @@ public class ConnectionLabManagerTests
             EnableIPv6Address = false,
             Status = BypassTestStatus.Pass,
             ElapsedMs = 123,
-            Evidence = "pass",
+            Evidence = "diagnostic text is not presentation authority",
+            ResultStage = ConnectionLabResultStage.NormalEgress,
+            Reason = "Connection verified now",
+            ProbeTarget = ConnectionLabProbeTarget.Normal,
             IsBest = true
         };
 
@@ -244,7 +247,7 @@ public class ConnectionLabManagerTests
         await row.ConnectionStrategyId.Should().BeEqualTo(strategy.StrategyId);
         await row.IndexId.Should().NotBeEqualTo(parent.IndexId);
         await row.ConnectionState.Should().BeEqualTo("PASS");
-        await row.DelayVal.Should().BeEqualTo("123 ms");
+        await row.DelayVal.Should().BeEqualTo("Normal 123 ms");
         await row.ConnectionStage.Should().BeEqualTo("Normal egress verified");
         await row.ConnectionReason.Should().BeEqualTo("Connection verified now");
         await row.SpeedVal.Should().BeEqualTo("BEST");
@@ -390,6 +393,14 @@ public class ConnectionLabManagerTests
         await targets.Should().Contain(("edge-b.example.test", 443));
     }
 
+
+    [Test]
+    public async Task V2AppFreshConfig_DefaultsToOwningSystemProxy()
+    {
+        await ConfigHandler.DefaultSystemProxyType.Should().BeEqualTo(ESysProxyType.ForcedChange);
+        await Global.DefaultSocksPort.Should().BeEqualTo(10809);
+    }
+
     [Test]
     public async Task SmartTestPerPairDeadConnectionTimeout_RemainsAtMostFiveSeconds()
     {
@@ -401,12 +412,44 @@ public class ConnectionLabManagerTests
     {
         await ProfilesViewModel.FormatConditionLatency(
             934,
-            "Cloudflare Tunnel transport reached 20/20 resolved endpoints; fastest 934 ms.")
+            ConnectionLabProbeTarget.CloudflareTunnel)
             .Should().BeEqualTo("CF 934 ms");
         await ProfilesViewModel.FormatConditionLatency(
             250,
-            "Normal real ping succeeded through isolated local SOCKS.")
+            ConnectionLabProbeTarget.Normal)
             .Should().BeEqualTo("Normal 250 ms");
+    }
+
+
+    [Test]
+    public async Task ConditionPresentation_DoesNotParseDiagnosticEvidence()
+    {
+        var parent = new ProfileItemModel
+        {
+            IndexId = "parent-structured",
+            ConfigType = EConfigType.VLESS,
+            Remarks = "Parent",
+            Port = 443
+        };
+        var strategy = new ConnectionLabStrategyItem
+        {
+            NodeId = parent.IndexId,
+            StrategyId = ConnectionLabManager.DirectIpv4NormalStrategyId,
+            StrategyName = "Direct",
+            Status = BypassTestStatus.Fail,
+            ElapsedMs = 12,
+            Evidence = "Cloudflare 7844 Zapret2 SOCKS core config words that used to misclassify the row",
+            ResultStage = ConnectionLabResultStage.NormalEgress,
+            FailureCategory = ConnectionLabFailureCategory.Egress,
+            Reason = "Validated HTTP response was not received.",
+            ProbeTarget = ConnectionLabProbeTarget.Normal
+        };
+
+        var row = ProfilesViewModel.CreateConditionRow(parent, strategy);
+
+        await row.ConnectionStage.Should().BeEqualTo("Normal egress verified");
+        await row.ConnectionReason.Should().BeEqualTo("Validated HTTP response was not received.");
+        await row.DelayVal.Should().BeEqualTo("Normal 12 ms");
     }
 
     [Test]
@@ -442,10 +485,12 @@ public class ConnectionLabManagerTests
         await testingStatus.Should().Contain("0/6");
 
         var result = new ConnectionLabPairResult(
-            "node", "Node", "strategy", "Direct test", BypassTestStatus.Pass, 87, "ok", DateTimeOffset.UtcNow);
+            "node", "Node", "strategy", "Direct test", BypassTestStatus.Pass, 87, "ok", DateTimeOffset.UtcNow,
+            ConnectionLabResultStage.NormalEgress, ConnectionLabFailureCategory.None,
+            "Connection verified now", ConnectionLabProbeTarget.Normal);
         var completedStatus = ProfilesViewModel.ApplySmartTestProgressToRow(row, new(
             "node", "strategy", ConnectionLabProgressState.Completed, 1, 6, result));
-        await row.DelayVal.Should().BeEqualTo("87 ms");
+        await row.DelayVal.Should().BeEqualTo("Normal 87 ms");
         await row.ConnectionStage.Should().BeEqualTo("Normal egress verified");
         await row.ConnectionReason.Should().BeEqualTo("Connection verified now");
         await row.ConnectionEvidence.Should().BeEqualTo("ok");

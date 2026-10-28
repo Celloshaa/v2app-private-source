@@ -93,19 +93,23 @@ public class CoreManager
     }
 
     internal static ProfileItem ApplyStableRuntimeNodePolicy(ProfileItem node)
+        => ApplyStableRuntimeNodePolicy(node, null);
+
+    internal static ProfileItem ApplyStableRuntimeNodePolicy(
+        ProfileItem node,
+        IReadOnlyDictionary<string, int>? wsEarlyDataPolicies)
     {
         if (!string.Equals(node.GetNetwork(), nameof(ETransport.ws), StringComparison.OrdinalIgnoreCase))
         {
             return node;
         }
 
-        var earlyData = node.Remarks switch
-        {
-            "03-cdn-ws-domain" => 2048,
-            "10-true-fronting-ws" => 2048,
-            "11-cdn-ws-v6-origin" => 2560,
-            _ => 0
-        };
+        // Product ED values are bound to the bundled seed's functional configuration identity,
+        // not its editable display name. Renaming a profile therefore cannot silently disable a
+        // measured runtime policy, while any real transport/config change stops the match.
+        var earlyData = wsEarlyDataPolicies is null
+            ? PrivateDefaultRuntimePolicyManager.GetWsEarlyData(node)
+            : PrivateDefaultRuntimePolicyManager.GetWsEarlyData(node, wsEarlyDataPolicies);
         if (earlyData <= 0)
         {
             return node;

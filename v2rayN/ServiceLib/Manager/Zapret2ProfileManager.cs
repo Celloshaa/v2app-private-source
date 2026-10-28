@@ -118,6 +118,19 @@ public sealed class Zapret2ProfileManager
             return new(false, "Destination scope must be node or all.");
         }
 
+
+        if (profile.LuaDesync.Count > 16)
+        {
+            return new(false, "Lua desync chain may contain at most 16 ordered operations.");
+        }
+        foreach (var expression in profile.LuaDesync)
+        {
+            if (!Zapret2LuaDesyncPolicy.TryValidate(expression, out var luaError))
+            {
+                return new(false, luaError);
+            }
+        }
+
         if (profile.InterfaceName?.Length > 128)
         {
             return new(false, "Interface name is too long.");
@@ -135,6 +148,10 @@ public sealed class Zapret2ProfileManager
         copy.L7 = copy.L7.Trim();
         copy.Positions = copy.Positions.Trim();
         copy.InterfaceName = copy.InterfaceName?.Trim() ?? string.Empty;
+        copy.LuaDesync = copy.LuaDesync
+            .Select(value => value.Trim())
+            .Where(value => value.IsNotEmpty())
+            .ToList();
 
         if (copy.Id.IsNullOrEmpty())
         {
@@ -205,10 +222,12 @@ public sealed class Zapret2ProfileManager
 
     public Zapret2ProfileDefinition ImportProfile(string json)
     {
-        var wrapper = JsonSerializer.Deserialize<Zapret2ProfileExport>(json)
+        var wrapper = JsonSerializer.Deserialize<Zapret2ProfileExport>(
+            json,
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
             ?? throw new InvalidDataException("Invalid Zapret2 profile JSON.");
 
-        if (wrapper.Schema != "v2app.zapret2-profile/v1")
+        if (wrapper.Schema is not ("v2app.zapret2-profile/v1" or "v2app.zapret2-profile/v2"))
         {
             throw new InvalidDataException("Unsupported Zapret2 profile schema.");
         }
@@ -286,7 +305,8 @@ public sealed class Zapret2ProfileManager
         }
         catch (Exception ex)
         {
-            Logging.SaveLog("Zapret2ProfileManager load", ex);
+            var preserved = DurableStateFile.PreserveCorruptCopy(path);
+            Logging.SaveLog($"Zapret2ProfileManager load failed; corrupt state preserved at {preserved ?? "(copy failed)"}", ex);
             _customProfiles = [];
         }
     }
@@ -295,7 +315,7 @@ public sealed class Zapret2ProfileManager
     {
         var path = GetStoragePath();
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(
+        DurableStateFile.WriteAllTextAtomic(
             path,
             JsonSerializer.Serialize(_customProfiles, new JsonSerializerOptions { WriteIndented = true }));
     }
