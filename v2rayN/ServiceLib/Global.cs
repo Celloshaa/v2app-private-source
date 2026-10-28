@@ -84,6 +84,7 @@ public class Global
     public const string RoutingRuleComma = "<COMMA>";
     public const string GrpcGunMode = "gun";
     public const string GrpcMultiMode = "multi";
+    public const int DefaultSocksPort = 10809;
     public const int MaxPort = 65536;
     public const int MinFontSize = 8;
     public const int MinFontSizeCount = 13;
