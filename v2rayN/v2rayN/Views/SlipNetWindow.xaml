@@ -1,0 +1,313 @@
+<base:WindowBase
+    x:Class="v2rayN.Views.SlipNetWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:base="clr-namespace:v2rayN.Base"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:vms="clr-namespace:ServiceLib.ViewModels;assembly=ServiceLib"
+    x:TypeArguments="vms:SlipNetViewModel"
+    Title="SlipNet"
+    Width="980"
+    Height="860"
+    MinWidth="820"
+    MinHeight="660"
+    ShowInTaskbar="False"
+    Style="{StaticResource WindowGlobal}"
+    WindowStartupLocation="CenterOwner"
+    mc:Ignorable="d">
+    <DockPanel Margin="{StaticResource Margin8}">
+        <Border DockPanel.Dock="Bottom" Margin="0,8,0,0" Padding="8" BorderThickness="1" CornerRadius="4">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button x:Name="btnSave" MinWidth="100" Margin="0,0,8,0" Content="Save profile" IsDefault="True"
+                            AutomationProperties.Name="Save SlipNet profile" Style="{StaticResource DefButton}" />
+                    <Button x:Name="btnClose" MinWidth="90" Content="Close" IsCancel="True" Style="{StaticResource DefButton}" />
+                </StackPanel>
+                <TextBlock VerticalAlignment="Center" Text="{Binding StatusText}" TextWrapping="Wrap"
+                           AutomationProperties.LiveSetting="Polite" />
+            </DockPanel>
+        </Border>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="8">
+                <DockPanel Margin="0,0,0,12">
+                    <TextBlock DockPanel.Dock="Right" VerticalAlignment="Bottom" Opacity="0.72" Text="{Binding CliVersionLabel}"
+                               AutomationProperties.Name="SlipNet CLI version v2.5.5" />
+                    <StackPanel>
+                        <TextBlock FontSize="20" FontWeight="SemiBold" Text="SlipNet" />
+                        <TextBlock Margin="0,4,0,0" Opacity="0.78"
+                                   Text="Original SlipNet CLI/core remains authoritative. Blank advanced values are omitted so upstream defaults stay intact."
+                                   TextWrapping="Wrap" />
+                    </StackPanel>
+                </DockPanel>
+
+                <GroupBox Header="Profile" Margin="0,0,0,12">
+                    <Grid Margin="10">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="145" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock VerticalAlignment="Center" Text="Remarks" />
+                        <TextBox Grid.Column="1" Grid.ColumnSpan="3" Text="{Binding Remarks, UpdateSourceTrigger=PropertyChanged}" />
+
+                        <TextBlock Grid.Row="1" Margin="0,10,0,0" VerticalAlignment="Center" Text="Configuration" />
+                        <TextBox x:Name="txtMaskedUri" Grid.Row="1" Grid.Column="1" Margin="0,10,8,0"
+                                 IsReadOnly="True" Text="{Binding MaskedUri}"
+                                 AutomationProperties.Name="Masked SlipNet configuration" />
+                        <TextBox x:Name="txtRawUri" Grid.Row="1" Grid.Column="1" Margin="0,10,8,0"
+                                 Visibility="Collapsed" Text="{Binding RawUri, UpdateSourceTrigger=PropertyChanged}"
+                                 AutomationProperties.Name="SlipNet raw configuration" />
+                        <Button x:Name="btnReveal" Grid.Row="1" Grid.Column="2" Margin="0,10,8,0" MinWidth="82"
+                                Content="Reveal" AutomationProperties.Name="Reveal SlipNet configuration"
+                                Style="{StaticResource DefButton}" />
+                        <Button x:Name="btnCopy" Grid.Row="1" Grid.Column="3" Margin="0,10,0,0" MinWidth="70"
+                                Content="Copy" AutomationProperties.Name="Copy SlipNet configuration"
+                                Style="{StaticResource DefButton}" />
+
+                        <TextBlock Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="3" Margin="0,5,0,0" Opacity="0.68"
+                                   Text="The opaque slipnet:// or slipnet-enc:// URI is stored unchanged. The host never decodes or rewrites it."
+                                   TextWrapping="Wrap" />
+                    </Grid>
+                </GroupBox>
+
+                <GroupBox Header="Resolver scan" Margin="0,0,0,12">
+                    <StackPanel Margin="10">
+                        <TextBlock Opacity="0.78"
+                                   Text="One click uses the current profile, the pinned bundled resolver repository, and SlipNet's own scanner defaults. No resolver IP paste is required."
+                                   TextWrapping="Wrap" />
+                        <DockPanel Margin="0,10,0,8">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button x:Name="btnScan" MinWidth="170" Margin="0,0,8,0"
+                                        Content="Scan bundled resolvers"
+                                        AutomationProperties.Name="Scan bundled resolvers"
+                                        Style="{StaticResource DefButton}" />
+                                <Button x:Name="btnCancelScan" MinWidth="90" Content="Cancel"
+                                        AutomationProperties.Name="Cancel SlipNet scan"
+                                        Style="{StaticResource DefButton}" />
+                            </StackPanel>
+                            <TextBlock VerticalAlignment="Center" FontWeight="SemiBold"
+                                       Text="Simple mode: --config + bundled resolvers" />
+                        </DockPanel>
+                        <TextBox Height="190" AcceptsReturn="True" IsReadOnly="True" FontFamily="Consolas"
+                                 HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+                                 Text="{Binding ScannerOutput}" AutomationProperties.Name="SlipNet scanner output" />
+                    </StackPanel>
+                </GroupBox>
+
+                <Expander Header="Advanced connect overrides — full v2.5.5 parity" Margin="0,0,0,10" AutomationProperties.Name="SlipNet advanced connect parity">
+                    <StackPanel Margin="10">
+                        <TextBlock Margin="0,0,0,8" Opacity="0.72"
+                                   Text="Only nonblank values become CLI flags. Host/port are synchronized with the Xray local SOCKS bridge; blank keeps the safe host-owned local defaults."
+                                   TextWrapping="Wrap" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="150" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="20" />
+                                <ColumnDefinition Width="165" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <TextBlock VerticalAlignment="Center" Text="DNS (--dns)" />
+                            <TextBox Grid.Column="1" Text="{Binding DnsOverride, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="SlipNet connect DNS override" />
+                            <TextBlock Grid.Column="3" VerticalAlignment="Center" Text="uTLS (--utls)" />
+                            <TextBox Grid.Column="4" Text="{Binding Utls, UpdateSourceTrigger=PropertyChanged}" />
+
+                            <TextBlock Grid.Row="1" Margin="0,8,0,0" VerticalAlignment="Center" Text="Listen host (--host)" />
+                            <TextBox Grid.Row="1" Grid.Column="1" Margin="0,8,0,0"
+                                     Text="{Binding ListenHost, UpdateSourceTrigger=PropertyChanged}" ToolTip="Blank = 127.0.0.1"
+                                     AutomationProperties.Name="SlipNet connect host override" />
+                            <TextBlock Grid.Row="1" Grid.Column="3" Margin="0,8,0,0" VerticalAlignment="Center" Text="SOCKS port (--port)" />
+                            <TextBox Grid.Row="1" Grid.Column="4" Margin="0,8,0,0"
+                                     Text="{Binding ListenPort, UpdateSourceTrigger=PropertyChanged}" ToolTip="Blank = host-selected free local port" />
+
+                            <TextBlock Grid.Row="2" Margin="0,8,0,0" VerticalAlignment="Center" Text="Max query (--max-query-size)" />
+                            <TextBox Grid.Row="2" Grid.Column="1" Margin="0,8,0,0" Text="{Binding MaxQuerySize, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Grid.Row="2" Grid.Column="3" Margin="0,8,0,0" VerticalAlignment="Center" Text="Max qname (--max-qname-len)" />
+                            <TextBox Grid.Row="2" Grid.Column="4" Margin="0,8,0,0" Text="{Binding MaxQnameLen, UpdateSourceTrigger=PropertyChanged}" />
+
+                            <TextBlock Grid.Row="3" Margin="0,8,0,0" VerticalAlignment="Center" Text="Resolver mode" />
+                            <ComboBox Grid.Row="3" Grid.Column="1" Margin="0,8,0,0"
+                                      ItemsSource="{Binding ResolverModes}" SelectedItem="{Binding ResolverMode}" />
+                            <TextBlock Grid.Row="3" Grid.Column="3" Margin="0,8,0,0" VerticalAlignment="Center" Text="Spread count" />
+                            <TextBox Grid.Row="3" Grid.Column="4" Margin="0,8,0,0" Text="{Binding SpreadCount, UpdateSourceTrigger=PropertyChanged}" />
+
+                            <CheckBox Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="4" Margin="0,10,0,0"
+                                      Content="Direct authoritative mode (--direct)" IsChecked="{Binding Direct}" />
+                        </Grid>
+
+                        <Expander Header="VayDNS connect overrides" Margin="0,12,0,0">
+                            <Grid Margin="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="165" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="20" />
+                                    <ColumnDefinition Width="165" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <TextBlock VerticalAlignment="Center" Text="Record type" />
+                                <ComboBox Grid.Column="1" ItemsSource="{Binding VayRecordTypes}" SelectedItem="{Binding VayRecordType}" />
+                                <TextBlock Grid.Column="3" VerticalAlignment="Center" Text="RPS" />
+                                <TextBox Grid.Column="4" Text="{Binding VayRps, UpdateSourceTrigger=PropertyChanged}" ToolTip="0 = unlimited" AutomationProperties.Name="SlipNet VayDNS RPS override" />
+
+                                <TextBlock Grid.Row="1" Margin="0,8,0,0" VerticalAlignment="Center" Text="Idle timeout (s)" />
+                                <TextBox Grid.Row="1" Grid.Column="1" Margin="0,8,0,0" Text="{Binding VayIdleTimeout, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBlock Grid.Row="1" Grid.Column="3" Margin="0,8,0,0" VerticalAlignment="Center" Text="Keepalive (s)" />
+                                <TextBox Grid.Row="1" Grid.Column="4" Margin="0,8,0,0" Text="{Binding VayKeepalive, UpdateSourceTrigger=PropertyChanged}" />
+
+                                <TextBlock Grid.Row="2" Margin="0,8,0,0" VerticalAlignment="Center" Text="UDP timeout (ms)" />
+                                <TextBox Grid.Row="2" Grid.Column="1" Margin="0,8,0,0" Text="{Binding VayUdpTimeout, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBlock Grid.Row="2" Grid.Column="3" Margin="0,8,0,0" VerticalAlignment="Center" Text="Max labels" />
+                                <TextBox Grid.Row="2" Grid.Column="4" Margin="0,8,0,0" Text="{Binding VayMaxLabels, UpdateSourceTrigger=PropertyChanged}" ToolTip="0 = unlimited" />
+
+                                <TextBlock Grid.Row="3" Margin="0,8,0,0" VerticalAlignment="Center" Text="Client ID size" />
+                                <TextBox Grid.Row="3" Grid.Column="1" Margin="0,8,0,0" Text="{Binding VayClientIdSize, UpdateSourceTrigger=PropertyChanged}" />
+                                <CheckBox Grid.Row="3" Grid.Column="3" Grid.ColumnSpan="2" Margin="0,8,0,0"
+                                          Content="DNSTT compatibility" IsChecked="{Binding VayDnsttCompat}" />
+                            </Grid>
+                        </Expander>
+                    </StackPanel>
+                </Expander>
+
+                <Expander Header="Advanced scanner — full v2.5.5 parity" Margin="0,0,0,10" AutomationProperties.Name="SlipNet advanced scanner parity">
+                    <StackPanel Margin="10">
+                        <CheckBox Content="Use current profile (--config; auto-enables E2E in SlipNet)"
+                                  IsChecked="{Binding ScannerUseConfig}" />
+                        <Grid Margin="0,8,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="165" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="20" />
+                                <ColumnDefinition Width="165" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <TextBlock VerticalAlignment="Center" Text="Domain (--domain)" />
+                            <TextBox Grid.Column="1" Text="{Binding ScannerDomain, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="SlipNet scan domain" />
+                            <TextBlock Grid.Column="3" VerticalAlignment="Center" Text="Single IP (--ip)" />
+                            <TextBox Grid.Column="4" Text="{Binding ScannerSingleIp, UpdateSourceTrigger=PropertyChanged}" />
+
+                            <TextBlock Grid.Row="1" Margin="0,8,0,0" VerticalAlignment="Center" Text="Resolver file (--ips)" />
+                            <TextBox Grid.Row="1" Grid.Column="1" Margin="0,8,0,0" Text="{Binding ScannerResolverFile, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="SlipNet scan resolver file" />
+                            <TextBlock Grid.Row="1" Grid.Column="3" Margin="0,8,0,0" VerticalAlignment="Center" Text="DNS port (--port)" />
+                            <TextBox Grid.Row="1" Grid.Column="4" Margin="0,8,0,0" Text="{Binding ScannerDnsPort, UpdateSourceTrigger=PropertyChanged}" />
+
+                            <TextBlock Grid.Row="2" Margin="0,8,0,0" VerticalAlignment="Center" Text="Timeout ms" />
+                            <TextBox Grid.Row="2" Grid.Column="1" Margin="0,8,0,0" Text="{Binding ScannerTimeoutMs, UpdateSourceTrigger=PropertyChanged}" ToolTip="Blank = upstream 3000" />
+                            <TextBlock Grid.Row="2" Grid.Column="3" Margin="0,8,0,0" VerticalAlignment="Center" Text="Concurrency" />
+                            <TextBox Grid.Row="2" Grid.Column="4" Margin="0,8,0,0" Text="{Binding ScannerConcurrency, UpdateSourceTrigger=PropertyChanged}" ToolTip="Blank = upstream 100" />
+
+                            <TextBlock Grid.Row="3" Margin="0,8,0,0" VerticalAlignment="Center" Text="E2E mode" />
+                            <ComboBox Grid.Row="3" Grid.Column="1" Margin="0,8,0,0"
+                                      ItemsSource="{Binding ScannerModes}" SelectedItem="{Binding ScannerMode}" />
+                            <TextBlock Grid.Row="3" Grid.Column="3" Margin="0,8,0,0" VerticalAlignment="Center" Text="Public key (--pubkey)" />
+                            <TextBox Grid.Row="3" Grid.Column="4" Margin="0,8,0,0" Text="{Binding ScannerPubKey, UpdateSourceTrigger=PropertyChanged}" />
+
+                            <StackPanel Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="4" Margin="0,8,0,0" Orientation="Horizontal">
+                                <CheckBox Margin="0,0,18,0" Content="E2E (--e2e)" IsChecked="{Binding ScannerE2E}" />
+                                <CheckBox Margin="0,0,18,0" Content="E2E only (--e2e-only)" IsChecked="{Binding ScannerE2EOnly}" />
+                                <CheckBox Margin="0,0,18,0" Content="Verify / Prism (--verify)" IsChecked="{Binding ScannerVerify}" />
+                                <CheckBox Content="Prefilter (--prefilter)" IsChecked="{Binding ScannerPrefilter}" />
+                            </StackPanel>
+
+                            <TextBlock Grid.Row="5" Margin="0,8,0,0" VerticalAlignment="Center" Text="E2E concurrency" />
+                            <TextBox Grid.Row="5" Grid.Column="1" Margin="0,8,0,0" Text="{Binding ScannerE2EConcurrency, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Grid.Row="5" Grid.Column="3" Margin="0,8,0,0" VerticalAlignment="Center" Text="E2E timeout ms" />
+                            <TextBox Grid.Row="5" Grid.Column="4" Margin="0,8,0,0" Text="{Binding ScannerE2ETimeoutMs, UpdateSourceTrigger=PropertyChanged}" />
+
+                            <TextBlock Grid.Row="6" Margin="0,8,0,0" VerticalAlignment="Center" Text="E2E URL" />
+                            <TextBox Grid.Row="6" Grid.Column="1" Margin="0,8,0,0" Text="{Binding ScannerE2EUrl, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="SlipNet scan E2E URL" />
+                            <TextBlock Grid.Row="6" Grid.Column="3" Margin="0,8,0,0" VerticalAlignment="Center" Text="E2E threshold (0-6)" />
+                            <TextBox Grid.Row="6" Grid.Column="4" Margin="0,8,0,0" Text="{Binding ScannerE2EThreshold, UpdateSourceTrigger=PropertyChanged}" />
+
+                            <TextBlock Grid.Row="7" Margin="0,8,0,0" VerticalAlignment="Center" Text="Prism timeout ms" />
+                            <TextBox Grid.Row="7" Grid.Column="1" Margin="0,8,0,0" Text="{Binding ScannerPrismTimeoutMs, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Grid.Row="7" Grid.Column="3" Margin="0,8,0,0" VerticalAlignment="Center" Text="Probes / threshold" />
+                            <StackPanel Grid.Row="7" Grid.Column="4" Margin="0,8,0,0" Orientation="Horizontal">
+                                <TextBox Width="80" Margin="0,0,8,0" Text="{Binding ScannerProbes, UpdateSourceTrigger=PropertyChanged}" ToolTip="--probes" />
+                                <TextBox Width="80" Text="{Binding ScannerThreshold, UpdateSourceTrigger=PropertyChanged}" ToolTip="--threshold" />
+                            </StackPanel>
+
+                            <TextBlock Grid.Row="8" Margin="0,8,0,0" VerticalAlignment="Center" Text="Response size" />
+                            <TextBox Grid.Row="8" Grid.Column="1" Margin="0,8,0,0" Text="{Binding ScannerResponseSize, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Grid.Row="8" Grid.Column="3" Margin="0,8,0,0" VerticalAlignment="Center" Text="Max query size" />
+                            <TextBox Grid.Row="8" Grid.Column="4" Margin="0,8,0,0" Text="{Binding ScannerMaxQuerySize, UpdateSourceTrigger=PropertyChanged}" />
+
+                            <TextBlock Grid.Row="9" Margin="0,8,0,0" VerticalAlignment="Center" Text="Output file (--output)" />
+                            <TextBox Grid.Row="9" Grid.Column="1" Grid.ColumnSpan="4" Margin="0,8,0,0"
+                                     Text="{Binding ScannerOutputPath, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="Blank = host-owned temporary output file; avoids the CLI interactive prompt."
+                                     AutomationProperties.Name="SlipNet scan output file" />
+                        </Grid>
+
+                        <TextBlock Margin="0,10,0,4" FontWeight="SemiBold" Text="Optional pasted resolver IP list (--ips temporary file)" />
+                        <TextBox Height="65" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"
+                                 Text="{Binding ScannerIps, UpdateSourceTrigger=PropertyChanged}"
+                                 AutomationProperties.Name="Optional SlipNet resolver IP list" />
+                    </StackPanel>
+                </Expander>
+
+                <Expander Header="Equivalent CLI commands" Margin="0,0,0,10" AutomationProperties.Name="SlipNet equivalent CLI commands">
+                    <StackPanel Margin="10">
+                        <DockPanel Margin="0,0,0,6">
+                            <Button x:Name="btnCopyConnectCommand" DockPanel.Dock="Right" MinWidth="80"
+                                    Content="Copy" AutomationProperties.Name="Copy SlipNet connect command"
+                                    Style="{StaticResource DefButton}" />
+                            <TextBlock FontWeight="SemiBold" Text="Connect command (opaque URI masked)" />
+                        </DockPanel>
+                        <TextBox MinHeight="55" AcceptsReturn="True" IsReadOnly="True" FontFamily="Consolas"
+                                 Text="{Binding ConnectCommandPreview}" TextWrapping="Wrap" />
+                        <DockPanel Margin="0,12,0,6">
+                            <Button x:Name="btnCopyScanCommand" DockPanel.Dock="Right" MinWidth="80"
+                                    Content="Copy" AutomationProperties.Name="Copy SlipNet scan command"
+                                    Style="{StaticResource DefButton}" />
+                            <TextBlock FontWeight="SemiBold" Text="Scan command (opaque URI masked)" />
+                        </DockPanel>
+                        <TextBox MinHeight="55" AcceptsReturn="True" IsReadOnly="True" FontFamily="Consolas"
+                                 Text="{Binding ScanCommandPreview}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Expander>
+
+                <Expander Header="SlipNet v2.5.5 CLI reference" AutomationProperties.Name="SlipNet CLI reference v2.5.5">
+                    <TextBlock Margin="10" FontFamily="Consolas" Text="{Binding CliHelpText}" TextWrapping="Wrap"
+                               AutomationProperties.Name="SlipNet CLI help reference" />
+                </Expander>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</base:WindowBase>

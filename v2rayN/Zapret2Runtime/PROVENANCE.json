@@ -1,0 +1,45 @@
+{
+  "schema": "v2app.third-party-runtime",
+  "version": 1,
+  "component": "zapret2-windows-x86_64",
+  "upstream": {
+    "repository": "https://github.com/bol-van/zapret2.git",
+    "tag": "v1.0.6",
+    "commit": "221d7dff24bfec0cd5ac0a5070b8acef2008af3d",
+    "license": "MIT"
+  },
+  "packaging": {
+    "sourceArtifact": "official zapret2 v1.0.6 Windows x86_64 release bundle already verified in P1",
+    "selfContainedIntent": "All non-OS runtime files required by the integrated Zapret2 path are copied into the application output under bin/zapret2/runtime; no runtime download is permitted."
+  },
+  "files": [
+    {
+      "path": "winws2.exe",
+      "sha256": "BA4CECCDEA3576DA0A0991A50D7893EA911DE197281338132DBEC02A5B2FCF58"
+    },
+    {
+      "path": "cygwin1.dll",
+      "sha256": "103104A52E5293CE418944725DF19E2BF81AD9269B9A120D71D39028E821499B"
+    },
+    {
+      "path": "WinDivert.dll",
+      "sha256": "16ABD6A029E65557C6A309BEA7B13BF81FFF4E193567582E1CDDBF6719F323E0"
+    },
+    {
+      "path": "WinDivert64.sys",
+      "sha256": "8DA085332782708D8767BCACE5327A6EC7283C17CFB85E40B03CD2323A90DDC2"
+    },
+    {
+      "path": "lua/zapret-lib.lua",
+      "sha256": "6BF528FEF1F0FC3C65E189216FC8A06BB873F6E25D1C29D2BFA4695A09B73440"
+    },
+    {
+      "path": "lua/zapret-antidpi.lua",
+      "sha256": "6D1FA9168E5DE1682FEF91FD174F68B58C50F6739EF00F42CA7DB2B940B6246D"
+    },
+    {
+      "path": "LICENSE.txt",
+      "sha256": "D089978DD77D53CB6AA5DFF51CFDBFF617E52DD44AF1AC44A6DF02C6644F17D5"
+    }
+  ]
+}

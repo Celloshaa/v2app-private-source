@@ -1,0 +1,142 @@
+{
+  "schema": "v2app.slipnet-upstream-provenance/v1",
+  "component": "SlipNet CLI baseline",
+  "usage_scope": "personal-private",
+  "version": "v2.5.5",
+  "canonical_behavioral_baseline": "Linux CLI/core",
+  "upstream": {
+    "repository": "https://github.com/anonvector/SlipNet",
+    "design_pinned_commit": "94b255f3bb376f4008988e582846d81f160d4ada",
+    "design_pinned_root_tree": "d6dfddde6d82565d2ec6c074a743cbde8d8be747",
+    "cli_tree": "72a4ec548ed47824d1ca99f2c17ff89d09762353",
+    "release_tag": "v2.5.5",
+    "release_tag_commit": "00f45a2d703edd4f952b93d0a7ed6908e47ada94",
+    "release_tag_root_tree": "d6dfddde6d82565d2ec6c074a743cbde8d8be747",
+    "source_tree_equal_to_release_tag": true,
+    "release_published_at": "2026-05-26T16:16:04Z",
+    "source_archive_sha256": "7c2bfa9b11d67c65ad41d455e88714ac26b81c6b7d7691aabf7340b8c2247de1"
+  },
+  "official_cli_workflow": {
+    "workflow_id": 243612584,
+    "workflow_name": "v2.5.0 CLI Build",
+    "workflow_path": ".github/workflows/release-cli.yml",
+    "workflow_sha256": "a49ceb768d5e836e9a3d56530a6fbd78774be70e493f31b946af2a0332540cc2",
+    "run_id": 26459365066,
+    "run_number": 55,
+    "head_sha": "94b255f3bb376f4008988e582846d81f160d4ada",
+    "head_branch": "v2.5.5",
+    "conclusion": "cancelled",
+    "artifact_count": 0,
+    "observation": "All CLI matrix jobs were cancelled before Build/Upload; the v2.5.5 GitHub release contains APK assets only and no CLI binaries."
+  },
+  "artifact_origin": {
+    "type": "local-reproducible-fallback",
+    "reason": "No official v2.5.5 CLI binary was produced or published by the cancelled official CLI workflow.",
+    "not_claimed_as": "GitHub-published upstream binary",
+    "source_modified": false,
+    "host_integration_modified": false
+  },
+  "build": {
+    "go_version": "go1.24.4",
+    "go_version_source": "cli/go.mod",
+    "cgo_enabled": false,
+    "version_ldflag": "-X main.version=v2.5.5",
+    "trimpath": true,
+    "strip_ldflags": "-s -w",
+    "build_tags": ["has_config_key"],
+    "resolver_asset": {
+      "source": "app/src/main/res/raw/resolvers.txt",
+      "sha256": "6798aaf62ca0af5a17c51557c3f890adc8c6ea5c032f6f1a568178b683302064"
+    },
+    "config_encryption": {
+      "preserved": true,
+      "key_material_in_manifest": false,
+      "key_material_in_workspace_after_build": false,
+      "validation": "Recovered privately from the official v2.5.5 release's native implementation, cross-checked against the official v2.5.3 CLI family, and used only to preserve slipnet-enc:// compatibility.",
+      "key_fingerprint_sha256": "91735509a1e694e1d412436887a55e78c119088f48deed2823a7a3c58b921f2b"
+    },
+    "linux_compression": {
+      "tool": "UPX",
+      "version": "4.2.2",
+      "arguments": ["--best", "--lzma"],
+      "matches_workflow_policy": true
+    },
+    "windows_compression": "none"
+  },
+  "pinned_local_replace_dependencies": [
+    {
+      "name": "dnstt",
+      "commit": "51bdba3948d44b3175bc88ea40b2116bb9daff07",
+      "archive_sha256": "a470f719058cd888e9702dd2a14fb6e06c8f3e7d65be6f5f71e8339427447f9a"
+    },
+    {
+      "name": "noizdns",
+      "commit": "7289a56185e174d4cbf2ffaea55523db8f1fd5af",
+      "archive_sha256": "9bde5bf6bbe2508fa0b1a7fa1cfc7b4e0455dc4b696bbc8098361ffe1d6dab2b"
+    },
+    {
+      "name": "vaydns",
+      "commit": "45f18f16af40b6ad666e8119be08701b21395ee2",
+      "archive_sha256": "e5e02cabcd6f2689936bee587426761272834e3e69f4f95ab4fe4b6cb1dac5f7"
+    },
+    {
+      "name": "vaydns-mobile",
+      "commit": "b7da42d82e204059eb4b240bb806f8ffd2ed909f",
+      "archive_sha256": "0ff789651fac88aa201f963c18415a9a3e097a5610df93a580c3b921c13e97db"
+    }
+  ],
+  "source_evidence": {
+    "license_sha256": "313d0f3ea55b9cd625dea58630c8ab65df908d374997a178793900c2a496cf5f",
+    "cli_go_mod_sha256": "f232b31e4abe471447ac8d686107d4f6febb9a9c59f403a2f156efd36073a77a",
+    "official_v2_5_5_lite_arm64_apk_sha256": "e366524544ca3e8838389cefd198a5d67c4d8420eae88cb755b24976a89d75ae"
+  },
+  "artifacts": [
+    {
+      "path": "bin/windows-amd64/slipnet.exe",
+      "os": "windows",
+      "arch": "amd64",
+      "version_evidence": "slipnet v2.5.5",
+      "go_version": "go1.24.4",
+      "size": 11714048,
+      "sha256": "27f8c73fd487af3e4b96a0101e94009897a8a04112313c7435600618ebfe9dcf"
+    },
+    {
+      "path": "bin/linux-amd64/slipnet",
+      "os": "linux",
+      "arch": "amd64",
+      "version_evidence": "slipnet v2.5.5",
+      "go_version": "go1.24.4",
+      "size": 2984116,
+      "sha256": "203205da5f979ff9d3d0bcef95b1c45b2314f0d649607c85201d7668cb619455"
+    },
+    {
+      "path": "bin/linux-arm64/slipnet",
+      "os": "linux",
+      "arch": "arm64",
+      "go_version": "go1.24.4",
+      "go_build_evidence": "GOOS=linux GOARCH=arm64 GOARM64=v8.0",
+      "size": 2546528,
+      "sha256": "107b0070da478898cd4fd0f9b1518160084564284355b2840f0ca55e10317f46"
+    },
+    {
+      "path": "bin/linux-armv7/slipnet",
+      "os": "linux",
+      "arch": "armv7",
+      "go_version": "go1.24.4",
+      "go_build_evidence": "GOOS=linux GOARCH=arm GOARM=7",
+      "size": 2502180,
+      "sha256": "6ed52a88889e6eacf74328d4192d085868d2a66b1bd497df870fd76c98f5c618"
+    }
+  ],
+  "license": {
+    "file": "LICENSE",
+    "sha256": "313d0f3ea55b9cd625dea58630c8ab65df908d374997a178793900c2a496cf5f",
+    "scope_note": "This baseline is maintained for the owner's personal/private use. No product capability is intentionally removed or degraded because of the license.",
+    "public_redistribution_planned": false
+  },
+  "baseline_exclusions": {
+    "upstream_android_app_is_feature_baseline": false,
+    "open_cli_issue_130_is_baseline_guarantee": false,
+    "open_cli_issue_131_is_baseline_guarantee": false
+  }
+}
