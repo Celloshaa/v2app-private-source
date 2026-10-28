@@ -52,7 +52,23 @@ public sealed class SlipNetManager
 
     public int LocalPort { get; private set; }
 
-    public bool IsRunning => _process is { HasExited: false };
+    public event EventHandler? Exited;
+
+    public bool IsRunning
+    {
+        get
+        {
+            var process = _process;
+            try
+            {
+                return process is { HasExited: false };
+            }
+            catch (InvalidOperationException)
+            {
+                return false;
+            }
+        }
+    }
 
     private static WindowsJobService? CreateOwnerJob()
     {
@@ -96,6 +112,13 @@ public sealed class SlipNetManager
 
             var startInfo = CreateConnectStartInfo(runtime, node, listenHost, LocalPort);
             var process = CreateProcess(startInfo, node.Address, updateFunc);
+            process.Exited += (_, _) =>
+            {
+                if (ReferenceEquals(_process, process))
+                {
+                    Exited?.Invoke(this, EventArgs.Empty);
+                }
+            };
             try
             {
                 portLease.ReleaseForHandoff();
@@ -348,7 +371,7 @@ public sealed class SlipNetManager
             IndexId = source.IndexId,
             Subid = source.Subid,
             IsSub = source.IsSub,
-            Remarks = source.Remarks,
+            Remarks = SlipNetFmt.GetDisplayName(source.Address, source.Remarks),
             CoreType = ECoreType.Xray,
             ConfigType = EConfigType.SOCKS,
             Address = bridgeHost,

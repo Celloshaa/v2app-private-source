@@ -260,6 +260,15 @@ public partial class ProfilesViewModel : MyReactiveObject
 
         #region AppEvents
 
+        AppEvents.CoreStateChanged
+            .AsObservable()
+            .ObserveOn(RxSchedulers.MainThreadScheduler)
+            .SubscribeAsync(async _ =>
+            {
+                RefreshRuntimeConnectionStates();
+                await RefreshActiveRouteLabelAsync();
+            });
+
         AppEvents.DispatcherStatisticsRequested
             .AsObservable()
             .ObserveOn(RxSchedulers.MainThreadScheduler)
@@ -321,22 +330,15 @@ public partial class ProfilesViewModel : MyReactiveObject
 
     public async Task UpdateStatistics(ServerSpeedItem update)
     {
-        if ((update.ProxyUp + update.ProxyDown) <= 0
-            || DateTime.Now.Second % 3 != 0)
-        {
-            return;
-        }
-
         try
         {
-            var item = ProfileItems.FirstOrDefault(it => it.IndexId == update.IndexId);
-            if (item != null)
-            {
-                item.TodayDown = Utils.HumanFy(update.TodayDown);
-                item.TodayUp = Utils.HumanFy(update.TodayUp);
-                item.TotalDown = Utils.HumanFy(update.TotalDown);
-                item.TotalUp = Utils.HumanFy(update.TotalUp);
-            }
+            var activeChild = ProfileItems.FirstOrDefault(row => row.IsConnectionCondition
+                && row.ParentIndexId == update.IndexId && row.IsActive);
+            var liveRunning = activeChild is not null
+                && (CoreManager.Instance.IsRouteRunning(activeChild.ParentIndexId, activeChild.ConnectionStrategyId)
+                    || update.ProxyUp > 0
+                    || update.ProxyDown > 0);
+            ApplyStatisticsToLogicalOwner(ProfileItems, update, liveRunning);
         }
         catch
         {
@@ -435,7 +437,9 @@ public partial class ProfilesViewModel : MyReactiveObject
                     {
                         IndexId = t.IndexId,
                         ConfigType = t.ConfigType,
-                        Remarks = t.Remarks,
+                        Remarks = t.ConfigType == EConfigType.SlipNet
+                            ? SlipNetFmt.GetDisplayName(t.Address, t.Remarks)
+                            : t.Remarks,
                         Address = t.ConfigType == EConfigType.SlipNet ? SlipNetFmt.MaskUri(t.Address) : t.Address,
                         Port = t.ConfigType == EConfigType.SlipNet ? 0 : t.Port,
                         //Security = t.Security,
@@ -492,9 +496,26 @@ public partial class ProfilesViewModel : MyReactiveObject
                 parent.IsActive = false;
             }
             rows.Add(parent);
+
+            ProfileItemModel? activeChild = null;
             foreach (var strategy in matrixNode.Strategies)
             {
-                rows.Add(CreateConditionRow(parent, strategy, strategy.StrategyId == activeStrategyId));
+                var isActive = strategy.StrategyId == activeStrategyId;
+                var child = CreateConditionRow(
+                    parent,
+                    strategy,
+                    isActive,
+                    CoreManager.Instance.IsRouteRunning(parent.IndexId, strategy.StrategyId));
+                rows.Add(child);
+                if (isActive)
+                {
+                    activeChild = child;
+                }
+            }
+
+            if (activeChild is not null)
+            {
+                MoveTrafficDisplay(parent, activeChild);
             }
         }
 
@@ -504,9 +525,17 @@ public partial class ProfilesViewModel : MyReactiveObject
     internal static ProfileItemModel CreateConditionRow(
         ProfileItemModel parent,
         ConnectionLabStrategyItem strategy,
-        bool isActive = false)
+        bool isActive = false,
+        bool isLiveRunning = false)
     {
-        var state = strategy.Status?.ToString().ToUpperInvariant() ?? "NOT TESTED";
+        var testState = strategy.Status?.ToString().ToUpperInvariant() ?? "NOT TESTED";
+        var testStage = DescribeConnectionStage(strategy.ResultStage);
+        var testReason = DescribeConnectionReason(strategy.Status, strategy.Reason);
+        var state = isActive ? (isLiveRunning ? "CONNECTED" : "SELECTED") : testState;
+        var stage = isActive ? (isLiveRunning ? "Active route" : "Selected route") : testStage;
+        var reason = isActive
+            ? (isLiveRunning ? "Selected route is running." : "Selected route is not currently running.")
+            : testReason;
         return new ProfileItemModel
         {
             IndexId = $"condition:{parent.IndexId}:{strategy.StrategyId}",
@@ -517,9 +546,12 @@ public partial class ProfilesViewModel : MyReactiveObject
             ConnectionStrategyId = strategy.StrategyId,
             ConnectionStrategyName = strategy.StrategyName,
             ConnectionState = state,
-            ConnectionStage = DescribeConnectionStage(strategy.ResultStage),
-            ConnectionReason = DescribeConnectionReason(strategy.Status, strategy.Reason),
+            ConnectionStage = stage,
+            ConnectionReason = reason,
             ConnectionEvidence = strategy.Evidence,
+            LastTestState = testState,
+            LastTestStage = testStage,
+            LastTestReason = testReason,
             Remarks = $"    ↳ {strategy.StrategyName}",
             Address = string.Empty,
             Port = 0,
@@ -533,6 +565,90 @@ public partial class ProfilesViewModel : MyReactiveObject
             SpeedVal = strategy.IsBest ? "BEST" : string.Empty,
             IpInfo = strategy.Evidence
         };
+    }
+
+
+    private void RefreshRuntimeConnectionStates()
+    {
+        foreach (var row in ProfileItems.Where(row => row.IsConnectionCondition))
+        {
+            ApplyRuntimeStateToRow(row,
+                CoreManager.Instance.IsRouteRunning(row.ParentIndexId, row.ConnectionStrategyId));
+        }
+    }
+
+    internal static void ApplyRuntimeStateToRow(ProfileItemModel row, bool liveRunning)
+    {
+        if (!row.IsConnectionCondition)
+        {
+            return;
+        }
+
+        row.ConnectionState = row.IsActive
+            ? (liveRunning ? "CONNECTED" : "SELECTED")
+            : row.LastTestState;
+        row.ConnectionStage = row.IsActive
+            ? (liveRunning ? "Active route" : "Selected route")
+            : row.LastTestStage;
+        row.ConnectionReason = row.IsActive
+            ? (liveRunning ? "Selected route is running." : "Selected route is not currently running.")
+            : row.LastTestReason;
+    }
+
+    internal static ProfileItemModel? ApplyStatisticsToLogicalOwner(
+        IEnumerable<ProfileItemModel> rows,
+        ServerSpeedItem update,
+        bool liveRunning)
+    {
+        var parent = rows.FirstOrDefault(row => !row.IsConnectionCondition && row.IndexId == update.IndexId);
+        var activeChild = rows.FirstOrDefault(row => row.IsConnectionCondition
+            && row.ParentIndexId == update.IndexId
+            && row.IsActive);
+        var owner = activeChild ?? parent;
+        if (owner is null)
+        {
+            return null;
+        }
+
+        if (activeChild is not null && parent is not null)
+        {
+            ClearTrafficDisplay(parent);
+        }
+
+        owner.TodayDown = Utils.HumanFy(update.TodayDown);
+        owner.TodayUp = Utils.HumanFy(update.TodayUp);
+        owner.TotalDown = Utils.HumanFy(update.TotalDown);
+        owner.TotalUp = Utils.HumanFy(update.TotalUp);
+
+        if (activeChild is not null)
+        {
+            var effectiveLiveRunning = liveRunning || update.ProxyUp > 0 || update.ProxyDown > 0;
+            ApplyRuntimeStateToRow(activeChild, effectiveLiveRunning);
+            if (effectiveLiveRunning && (update.ProxyUp > 0 || update.ProxyDown > 0))
+            {
+                owner.ConnectionStage = "Live traffic";
+                owner.ConnectionReason = "Active route is carrying proxy traffic.";
+            }
+        }
+
+        return owner;
+    }
+
+    internal static void MoveTrafficDisplay(ProfileItemModel source, ProfileItemModel destination)
+    {
+        destination.TodayDown = source.TodayDown;
+        destination.TodayUp = source.TodayUp;
+        destination.TotalDown = source.TotalDown;
+        destination.TotalUp = source.TotalUp;
+        ClearTrafficDisplay(source);
+    }
+
+    private static void ClearTrafficDisplay(ProfileItemModel row)
+    {
+        row.TodayDown = string.Empty;
+        row.TodayUp = string.Empty;
+        row.TotalDown = string.Empty;
+        row.TotalUp = string.Empty;
     }
 
     internal static string FormatConditionLatency(
@@ -982,33 +1098,44 @@ public partial class ProfilesViewModel : MyReactiveObject
             return;
         }
 
-        var status = ApplySmartTestProgressToRow(row, update);
+        var status = ApplySmartTestProgressToRow(
+            row,
+            update,
+            CoreManager.Instance.IsRouteRunning(row.ParentIndexId, row.ConnectionStrategyId));
         if (!status.IsNullOrEmpty())
         {
             SmartTestStatus = status;
         }
     }
 
-    internal static string? ApplySmartTestProgressToRow(ProfileItemModel row, ConnectionLabProgressUpdate update)
+    internal static string? ApplySmartTestProgressToRow(
+        ProfileItemModel row,
+        ConnectionLabProgressUpdate update,
+        bool preserveLiveState = false)
     {
         switch (update.State)
         {
             case ConnectionLabProgressState.Testing:
-                row.ConnectionState = "TESTING";
-                row.ConnectionStage = update.Stage ?? "Preparing test";
-                row.ConnectionReason = update.Detail ?? "Test is running";
+                row.LastTestState = "TESTING";
+                row.LastTestStage = update.Stage ?? "Preparing test";
+                row.LastTestReason = update.Detail ?? "Test is running";
+                ApplyRuntimeStateToRow(row, preserveLiveState);
                 row.Delay = 0;
                 row.DelayVal = "—";
-                return $"Smart Test · {update.CompletedCount}/{update.TotalCount} · {row.ConnectionStage}";
+                return $"Smart Test · {update.CompletedCount}/{update.TotalCount} · {row.LastTestStage}";
             case ConnectionLabProgressState.Completed when update.Result is { } result:
-                row.ConnectionState = result.Status.ToString().ToUpperInvariant();
-                row.ConnectionStage = DescribeConnectionStage(result.ResultStage);
-                row.ConnectionReason = DescribeConnectionReason(result.Status, result.Reason);
+                var testState = result.Status.ToString().ToUpperInvariant();
+                var testStage = DescribeConnectionStage(result.ResultStage);
+                var testReason = DescribeConnectionReason(result.Status, result.Reason);
+                row.LastTestState = testState;
+                row.LastTestStage = testStage;
+                row.LastTestReason = testReason;
+                ApplyRuntimeStateToRow(row, preserveLiveState);
                 row.Delay = (int)Math.Min(int.MaxValue, result.ElapsedMs);
                 row.DelayVal = FormatConditionLatency(result.ElapsedMs, result.ProbeTarget);
                 row.ConnectionEvidence = result.Evidence;
                 row.IpInfo = result.Evidence;
-                return $"Smart Test · {update.CompletedCount}/{update.TotalCount} · {row.ConnectionState} · {row.ConnectionStage}";
+                return $"Smart Test · {update.CompletedCount}/{update.TotalCount} · {testState} · {testStage}";
             default:
                 return null;
         }
@@ -1033,7 +1160,10 @@ public partial class ProfilesViewModel : MyReactiveObject
             .FirstOrDefault(x => x.StrategyId == activeStrategyId)?.StrategyName
             ?? BypassProfileManager.GetDisplayName(activeStrategyId);
 
-        ActiveRouteLabel = $"{(CoreManager.Instance.IsRunning ? "Active" : "Selected")}: {current.Remarks} → {condition}";
+        var currentDisplayName = current.ConfigType == EConfigType.SlipNet
+            ? SlipNetFmt.GetDisplayName(current.Address, current.Remarks)
+            : current.Remarks;
+        ActiveRouteLabel = $"{(CoreManager.Instance.IsRouteRunning(current.IndexId, activeStrategyId) ? "Active" : "Selected")}: {currentDisplayName} → {condition}";
     }
 
     public async Task ServerSpeedtest(ESpeedActionType actionType)
@@ -1104,7 +1234,10 @@ public partial class ProfilesViewModel : MyReactiveObject
         {
             if (targetRow is not null)
             {
-                var status = ApplySmartTestProgressToRow(targetRow, update);
+                var status = ApplySmartTestProgressToRow(
+                    targetRow,
+                    update,
+                    CoreManager.Instance.IsRouteRunning(targetRow.ParentIndexId, targetRow.ConnectionStrategyId));
                 if (!status.IsNullOrEmpty())
                 {
                     SmartTestStatus = status;
@@ -1114,7 +1247,10 @@ public partial class ProfilesViewModel : MyReactiveObject
 
         try
         {
-            SmartTestStatus = $"Testing {node.Remarks} · {selected.ConnectionStrategyName}";
+            var nodeDisplayName = node.ConfigType == EConfigType.SlipNet
+                ? SlipNetFmt.GetDisplayName(node.Address, node.Remarks)
+                : node.Remarks;
+            SmartTestStatus = $"Testing {nodeDisplayName} · {selected.ConnectionStrategyName}";
             var result = await ConnectionLabManager.Instance.RunPairAsync(node, strategyId, CancellationToken.None, progress);
             if (!selected.IsConnectionCondition)
             {
@@ -1124,7 +1260,7 @@ public partial class ProfilesViewModel : MyReactiveObject
                     : $"{result.Status.ToString().ToUpperInvariant()} · {result.ElapsedMs} ms";
                 selected.IpInfo = result.Evidence;
             }
-            SmartTestStatus = $"{node.Remarks} · {result.StrategyName} · {result.Status.ToString().ToUpperInvariant()} · {result.ElapsedMs} ms";
+            SmartTestStatus = $"{nodeDisplayName} · {result.StrategyName} · {result.Status.ToString().ToUpperInvariant()} · {result.ElapsedMs} ms";
         }
         catch (OperationCanceledException)
         {

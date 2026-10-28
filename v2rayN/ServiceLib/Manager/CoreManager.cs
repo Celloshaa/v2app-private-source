@@ -22,6 +22,113 @@ public class CoreManager
 
     public bool IsRunning => _processService is { HasExited: false };
 
+    private sealed record RuntimeRoute(
+        ProcessService Process,
+        ProcessService? PreProcess,
+        string NodeId,
+        string StrategyId,
+        bool RequiresSlipNet);
+
+    private RuntimeRoute? _runtimeRoute;
+
+    public CoreManager()
+    {
+        SlipNetManager.Instance.Exited += (_, _) =>
+        {
+            var route = Volatile.Read(ref _runtimeRoute);
+            if (route?.RequiresSlipNet == true)
+            {
+                ClearRuntimeRoute(route);
+            }
+        };
+    }
+
+    public string? RunningProfileIndexId => GetRunningRoute()?.NodeId;
+    public string? RunningStrategyId => GetRunningRoute()?.StrategyId;
+
+    public bool IsRouteRunning(string nodeId, string strategyId)
+    {
+        var route = GetRunningRoute();
+        return route is not null
+            && string.Equals(route.NodeId, nodeId, StringComparison.Ordinal)
+            && string.Equals(route.StrategyId, strategyId, StringComparison.Ordinal);
+    }
+
+    private RuntimeRoute? GetRunningRoute()
+    {
+        var route = Volatile.Read(ref _runtimeRoute);
+        return route is not null
+            && !route.Process.HasExited
+            && (route.PreProcess is null || !route.PreProcess.HasExited)
+            && (!route.RequiresSlipNet || SlipNetManager.Instance.IsRunning)
+                ? route
+                : null;
+    }
+
+    internal void TrackRuntimeRoute(
+        ProcessService process,
+        ProcessService? preProcess,
+        string nodeId,
+        string strategyId,
+        bool requiresSlipNet)
+    {
+        process.Exited += RuntimeProcessExited;
+        if (preProcess is not null)
+        {
+            preProcess.Exited += RuntimeProcessExited;
+        }
+
+        var route = new RuntimeRoute(process, preProcess, nodeId, strategyId, requiresSlipNet);
+        Volatile.Write(ref _runtimeRoute, route);
+        if (GetRunningRoute() is null)
+        {
+            ClearRuntimeRoute(route);
+            return;
+        }
+        AppEvents.CoreStateChanged.Publish();
+    }
+
+    private void RuntimeProcessExited(object? sender, EventArgs e)
+    {
+        var route = Volatile.Read(ref _runtimeRoute);
+        if (route is not null
+            && (ReferenceEquals(route.Process, sender) || ReferenceEquals(route.PreProcess, sender)))
+        {
+            ClearRuntimeRoute(route);
+        }
+    }
+
+    private void ClearRuntimeRoute(RuntimeRoute route)
+    {
+        if (ReferenceEquals(Interlocked.CompareExchange(ref _runtimeRoute, null, route), route))
+        {
+            AppEvents.CoreStateChanged.Publish();
+        }
+    }
+
+    internal static string ResolveRuntimeStrategyId(ProfileItem node, Config config, string? bypassProfileId)
+    {
+        if (node.ConfigType == EConfigType.SlipNet)
+        {
+            return ConnectionLabManager.SlipNetNativeStrategyId;
+        }
+
+        if (!bypassProfileId.IsNullOrEmpty() && bypassProfileId != BypassProfileManager.DirectProfileId)
+        {
+            return bypassProfileId;
+        }
+
+        var routeOnly = config.Inbound.FirstOrDefault()?.RouteOnly == true;
+        var ipv6 = config.TunModeItem.EnableIPv6Address;
+        return (routeOnly, ipv6) switch
+        {
+            (false, false) => ConnectionLabManager.DirectIpv4NormalStrategyId,
+            (false, true) => ConnectionLabManager.DirectIpv6NormalStrategyId,
+            (true, false) => ConnectionLabManager.DirectIpv4RouteOnlyStrategyId,
+            _ => ConnectionLabManager.DirectIpv6RouteOnlyStrategyId
+        };
+    }
+
     public async Task Init(Config config, Func<bool, string, Task> updateFunc)
     {
         _config = config;
@@ -143,7 +250,7 @@ public class CoreManager
 
     /// <param name="mainContext">Resolved main context (with pre-socks ports already merged if applicable).</param>
     /// <param name="preContext">Optional pre-socks context passed to <see cref="CoreStartPreService"/>.</param>
-    public async Task LoadCore(CoreConfigContext? mainContext, CoreConfigContext? preContext, string? bypassProfileIdOverride = null)
+    public async Task LoadCore(CoreConfigContext? mainContext, CoreConfigContext? preContext, string? bypassProfileIdOverride = null, string? connectionStrategyId = null)
     {
         if (mainContext == null)
         {
@@ -158,6 +265,8 @@ public class CoreManager
             : bypassProfileIdOverride.IsNullOrEmpty()
                 ? BypassProfileManager.Instance.GetEffectiveProfileId(node)
                 : bypassProfileIdOverride;
+        var runtimeStrategyId = connectionStrategyId ?? ResolveRuntimeStrategyId(node, mainContext.AppConfig, effectiveBypassProfileId);
+        var runtimeNodeId = node.IndexId;
         var runContext = isSlipNet
             ? mainContext
             : ApplyStableBypassRuntimePolicy(mainContext, effectiveBypassProfileId);
@@ -243,6 +352,12 @@ public class CoreManager
         await CoreStartPreService(preContext);
 
         AppManager.Instance.RunningCoreType = preContext?.RunCoreType ?? runContext.RunCoreType;
+
+        if (_processService is { HasExited: false } process
+            && (preContext is null || _processPreService is { HasExited: false }))
+        {
+            TrackRuntimeRoute(process, _processPreService, runtimeNodeId, runtimeStrategyId, isSlipNet);
+        }
 
         if (_processService != null)
         {
@@ -335,6 +450,12 @@ public class CoreManager
 
     public async Task CoreStop()
     {
+        var route = Interlocked.Exchange(ref _runtimeRoute, null);
+        if (route is not null)
+        {
+            AppEvents.CoreStateChanged.Publish();
+        }
+
         try
         {
             if (_linuxSudo)

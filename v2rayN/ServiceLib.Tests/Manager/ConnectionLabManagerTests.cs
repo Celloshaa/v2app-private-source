@@ -284,6 +284,269 @@ public class ConnectionLabManagerTests
     }
 
     [Test]
+    public async Task ActiveLiveCondition_OverridesStaleTestPresentationButRetainsTestTruth()
+    {
+        var parent = new ProfileItemModel
+        {
+            IndexId = "slip-parent",
+            ConfigType = EConfigType.SlipNet,
+            Remarks = "SlipNet"
+        };
+        var strategy = new ConnectionLabStrategyItem
+        {
+            NodeId = parent.IndexId,
+            StrategyId = ConnectionLabManager.SlipNetNativeStrategyId,
+            StrategyName = "SlipNet · Native",
+            IsSlipNetNative = true,
+            Status = BypassTestStatus.Error,
+            ElapsedMs = 31,
+            ResultStage = ConnectionLabResultStage.Runtime,
+            FailureCategory = ConnectionLabFailureCategory.Runtime,
+            Reason = "Old Smart Test failed.",
+            Evidence = "old diagnostic evidence",
+            ProbeTarget = ConnectionLabProbeTarget.Normal
+        };
+
+        var row = ProfilesViewModel.CreateConditionRow(parent, strategy, isActive: true, isLiveRunning: true);
+
+        await row.ConnectionState.Should().BeEqualTo("CONNECTED");
+        await row.ConnectionStage.Should().BeEqualTo("Active route");
+        await row.LastTestState.Should().BeEqualTo("ERROR");
+        await row.LastTestReason.Should().BeEqualTo("Old Smart Test failed.");
+        await row.ConnectionEvidence.Should().BeEqualTo("old diagnostic evidence");
+        await row.DelayVal.Should().BeEqualTo("Normal 31 ms");
+    }
+
+    [Test]
+    public async Task ActiveSelectedCondition_WhenCoreIsNotRunning_DoesNotClaimConnected()
+    {
+        var parent = new ProfileItemModel { IndexId = "parent", Remarks = "Parent" };
+        var strategy = new ConnectionLabStrategyItem
+        {
+            NodeId = parent.IndexId,
+            StrategyId = "strategy",
+            StrategyName = "Strategy",
+            Status = BypassTestStatus.Pass
+        };
+
+        var row = ProfilesViewModel.CreateConditionRow(parent, strategy, isActive: true, isLiveRunning: false);
+
+        await row.ConnectionState.Should().BeEqualTo("SELECTED");
+        await row.ConnectionStage.Should().BeEqualTo("Selected route");
+        await row.LastTestState.Should().BeEqualTo("PASS");
+    }
+
+    [Test]
+    public async Task LiveActiveCondition_PreservesVisibleStateWhileSmartTestUpdatesDiagnosticTruth()
+    {
+        var row = new ProfileItemModel
+        {
+            IsConnectionCondition = true,
+            IsActive = true,
+            ParentIndexId = "node",
+            ConnectionStrategyId = "strategy",
+            ConnectionState = "CONNECTED",
+            ConnectionStage = "Active route",
+            ConnectionReason = "Selected route is running."
+        };
+
+        _ = ProfilesViewModel.ApplySmartTestProgressToRow(row, new(
+            "node", "strategy", ConnectionLabProgressState.Testing, 0, 1, Stage: "Probing"), preserveLiveState: true);
+        await row.ConnectionState.Should().BeEqualTo("CONNECTED");
+        await row.LastTestState.Should().BeEqualTo("TESTING");
+
+        var result = new ConnectionLabPairResult(
+            "node", "Node", "strategy", "Strategy", BypassTestStatus.Fail, 55, "failed evidence", DateTimeOffset.UtcNow,
+            ConnectionLabResultStage.NormalEgress, ConnectionLabFailureCategory.Egress,
+            "Probe failed", ConnectionLabProbeTarget.Normal);
+        _ = ProfilesViewModel.ApplySmartTestProgressToRow(row, new(
+            "node", "strategy", ConnectionLabProgressState.Completed, 1, 1, result), preserveLiveState: true);
+
+        await row.ConnectionState.Should().BeEqualTo("CONNECTED");
+        await row.ConnectionStage.Should().BeEqualTo("Active route");
+        await row.LastTestState.Should().BeEqualTo("FAIL");
+        await row.LastTestReason.Should().BeEqualTo("Probe failed");
+        await row.ConnectionEvidence.Should().BeEqualTo("failed evidence");
+        await row.DelayVal.Should().BeEqualTo("Normal 55 ms");
+    }
+
+    [Test]
+    public async Task ActiveChild_WithObservedProxyTraffic_IsConnectedEvenIfRuntimeTrackerIsStale()
+    {
+        var parent = new ProfileItemModel { IndexId = "node", TotalDown = "old" };
+        var child = new ProfileItemModel
+        {
+            IsConnectionCondition = true,
+            IsActive = true,
+            ParentIndexId = "node",
+            ConnectionStrategyId = ConnectionLabManager.SlipNetNativeStrategyId,
+            ConnectionState = "ERROR",
+            LastTestState = "ERROR",
+            LastTestReason = "Historical Smart Test failure"
+        };
+        var update = new ServerSpeedItem
+        {
+            IndexId = "node",
+            ProxyUp = 64,
+            ProxyDown = 128,
+            TodayDown = 2048,
+            TotalDown = 8192
+        };
+
+        ProfilesViewModel.ApplyStatisticsToLogicalOwner([parent, child], update, liveRunning: false);
+
+        await child.ConnectionState.Should().BeEqualTo("CONNECTED");
+        await child.ConnectionStage.Should().BeEqualTo("Live traffic");
+        await child.ConnectionReason.Should().BeEqualTo("Active route is carrying proxy traffic.");
+        await child.LastTestState.Should().BeEqualTo("ERROR");
+        await child.LastTestReason.Should().BeEqualTo("Historical Smart Test failure");
+        await child.TotalDown.Should().BeEqualTo(Utils.HumanFy(8192));
+        await parent.TotalDown.Should().BeEqualTo(string.Empty);
+    }
+
+    [Test]
+    public async Task Statistics_AreDisplayedOnActiveLogicalChildAndLiveTrafficMarksConnected()
+    {
+        var parent = new ProfileItemModel
+        {
+            IndexId = "node",
+            TodayDown = "old",
+            TodayUp = "old",
+            TotalDown = "old",
+            TotalUp = "old"
+        };
+        var child = new ProfileItemModel
+        {
+            IndexId = "condition:node:slipnet",
+            IsConnectionCondition = true,
+            IsActive = true,
+            ParentIndexId = "node",
+            ConnectionStrategyId = ConnectionLabManager.SlipNetNativeStrategyId,
+            ConnectionState = "CONNECTED"
+        };
+        var update = new ServerSpeedItem
+        {
+            IndexId = "node",
+            ProxyUp = 100,
+            ProxyDown = 200,
+            TodayUp = 1024,
+            TodayDown = 2048,
+            TotalUp = 4096,
+            TotalDown = 8192
+        };
+
+        var owner = ProfilesViewModel.ApplyStatisticsToLogicalOwner([parent, child], update, liveRunning: true);
+
+        await ReferenceEquals(owner, child).Should().BeTrue();
+        await child.TodayUp.Should().BeEqualTo(Utils.HumanFy(1024));
+        await child.TodayDown.Should().BeEqualTo(Utils.HumanFy(2048));
+        await child.TotalUp.Should().BeEqualTo(Utils.HumanFy(4096));
+        await child.TotalDown.Should().BeEqualTo(Utils.HumanFy(8192));
+        await child.ConnectionState.Should().BeEqualTo("CONNECTED");
+        await child.ConnectionStage.Should().BeEqualTo("Live traffic");
+        await parent.TodayUp.Should().BeEqualTo(string.Empty);
+        await parent.TodayDown.Should().BeEqualTo(string.Empty);
+        await parent.TotalUp.Should().BeEqualTo(string.Empty);
+        await parent.TotalDown.Should().BeEqualTo(string.Empty);
+    }
+
+    [Test]
+    public async Task Statistics_RemainOnParentWhenNoLogicalChildIsActive()
+    {
+        var parent = new ProfileItemModel { IndexId = "node" };
+        var child = new ProfileItemModel
+        {
+            IsConnectionCondition = true,
+            IsActive = false,
+            ParentIndexId = "node"
+        };
+        var update = new ServerSpeedItem
+        {
+            IndexId = "node",
+            ProxyUp = 1,
+            TodayDown = 2048,
+            TotalDown = 4096
+        };
+
+        var owner = ProfilesViewModel.ApplyStatisticsToLogicalOwner([parent, child], update, liveRunning: true);
+
+        await ReferenceEquals(owner, parent).Should().BeTrue();
+        await parent.TodayDown.Should().BeEqualTo(Utils.HumanFy(2048));
+        await child.TodayDown.IsNullOrEmpty().Should().BeTrue();
+    }
+
+    [Test]
+    public async Task RuntimeStop_ClearsConnectedWithoutErasingLastTestOrTraffic()
+    {
+        var row = new ProfileItemModel
+        {
+            IsConnectionCondition = true,
+            IsActive = true,
+            ConnectionState = "CONNECTED",
+            ConnectionStage = "Live traffic",
+            LastTestState = "ERROR",
+            LastTestStage = "Runtime",
+            LastTestReason = "Previous isolated probe failed",
+            ConnectionEvidence = "retained diagnostic",
+            TotalDown = "8 KB"
+        };
+
+        ProfilesViewModel.ApplyRuntimeStateToRow(row, liveRunning: false);
+
+        await row.ConnectionState.Should().BeEqualTo("SELECTED");
+        await row.ConnectionStage.Should().BeEqualTo("Selected route");
+        await row.LastTestState.Should().BeEqualTo("ERROR");
+        await row.ConnectionEvidence.Should().BeEqualTo("retained diagnostic");
+        await row.TotalDown.Should().BeEqualTo("8 KB");
+    }
+
+    [Test]
+    public async Task TrafficOwnership_SurvivesRefreshAndIdleUpdate()
+    {
+        var parent = new ProfileItemModel { IndexId = "node", TotalDown = "8 KB" };
+        var child = ProfilesViewModel.CreateConditionRow(parent, new ConnectionLabStrategyItem
+        {
+            NodeId = "node",
+            StrategyId = "slipnet",
+            StrategyName = "SlipNet Native",
+            Status = BypassTestStatus.Error
+        }, isActive: true, isLiveRunning: true);
+
+        ProfilesViewModel.MoveTrafficDisplay(parent, child);
+        await child.TotalDown.Should().BeEqualTo("8 KB");
+        await parent.TotalDown.Should().BeEqualTo(string.Empty);
+        await child.ConnectionState.Should().BeEqualTo("CONNECTED");
+
+        ProfilesViewModel.ApplyStatisticsToLogicalOwner([parent, child], new ServerSpeedItem
+        {
+            IndexId = "node",
+            TotalDown = 8192
+        }, liveRunning: false);
+        await child.TotalDown.Should().BeEqualTo(Utils.HumanFy(8192));
+        await child.ConnectionState.Should().BeEqualTo("SELECTED");
+        await parent.TotalDown.Should().BeEqualTo(string.Empty);
+    }
+
+    [Test]
+    public async Task NonActiveCondition_RestoresOwnLastTestState()
+    {
+        var row = new ProfileItemModel
+        {
+            IsConnectionCondition = true,
+            IsActive = false,
+            ConnectionState = "CONNECTED",
+            LastTestState = "FAIL",
+            LastTestStage = "Normal egress",
+            LastTestReason = "HTTP 403"
+        };
+
+        ProfilesViewModel.ApplyRuntimeStateToRow(row, liveRunning: true);
+        await row.ConnectionState.Should().BeEqualTo("FAIL");
+        await row.ConnectionStage.Should().BeEqualTo("Normal egress");
+        await row.ConnectionReason.Should().BeEqualTo("HTTP 403");
+    }
+
+    [Test]
     public async Task ActiveStrategyId_TracksDirectFlagsAndSlipNetNative()
     {
         var node = CreateNode("node-active", nameof(ETransport.ws), Global.StreamSecurity);

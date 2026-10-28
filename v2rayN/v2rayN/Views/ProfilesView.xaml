@@ -377,7 +377,7 @@
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
                     <base:MyDGTextColumn
-                        Width="82"
+                        Width="104"
                         Binding="{Binding ConnectionState}"
                         ExName="ConnectionState"
                         Header="Status">
@@ -385,6 +385,12 @@
                             <Style TargetType="{x:Type TextBlock}">
                                 <Setter Property="FontWeight" Value="SemiBold" />
                                 <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ConnectionState}" Value="CONNECTED">
+                                        <Setter Property="Foreground" Value="Green" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding ConnectionState}" Value="SELECTED">
+                                        <Setter Property="Foreground" Value="Gray" />
+                                    </DataTrigger>
                                     <DataTrigger Binding="{Binding ConnectionState}" Value="PASS">
                                         <Setter Property="Foreground" Value="Green" />
                                     </DataTrigger>
@@ -404,6 +410,17 @@
                                         <Setter Property="Foreground" Value="Gray" />
                                     </DataTrigger>
                                 </Style.Triggers>
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </base:MyDGTextColumn>
+                    <base:MyDGTextColumn
+                        Width="90"
+                        Binding="{Binding LastTestState}"
+                        ExName="LastTestState"
+                        Header="Last test">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="{x:Type TextBlock}">
+                                <Setter Property="ToolTip" Value="{Binding ConnectionEvidence}" />
                             </Style>
                         </DataGridTextColumn.ElementStyle>
                     </base:MyDGTextColumn>
@@ -433,24 +450,25 @@
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="{x:Type TextBlock}">
                                 <Setter Property="HorizontalAlignment" Value="Right" />
+                                <Setter Property="ToolTip" Value="{Binding LastTestReason}" />
                                 <Setter Property="Foreground" Value="{Binding Delay, Converter={StaticResource DelayColorConverter}}" />
                                 <Style.Triggers>
-                                    <DataTrigger Binding="{Binding ConnectionState}" Value="PASS">
+                                    <DataTrigger Binding="{Binding LastTestState}" Value="PASS">
                                         <Setter Property="Foreground" Value="Green" />
                                     </DataTrigger>
-                                    <DataTrigger Binding="{Binding ConnectionState}" Value="FAIL">
+                                    <DataTrigger Binding="{Binding LastTestState}" Value="FAIL">
                                         <Setter Property="Foreground" Value="IndianRed" />
                                     </DataTrigger>
-                                    <DataTrigger Binding="{Binding ConnectionState}" Value="TIMEOUT">
+                                    <DataTrigger Binding="{Binding LastTestState}" Value="TIMEOUT">
                                         <Setter Property="Foreground" Value="IndianRed" />
                                     </DataTrigger>
-                                    <DataTrigger Binding="{Binding ConnectionState}" Value="ERROR">
+                                    <DataTrigger Binding="{Binding LastTestState}" Value="ERROR">
                                         <Setter Property="Foreground" Value="DarkOrange" />
                                     </DataTrigger>
-                                    <DataTrigger Binding="{Binding ConnectionState}" Value="TESTING">
+                                    <DataTrigger Binding="{Binding LastTestState}" Value="TESTING">
                                         <Setter Property="Foreground" Value="DarkOrange" />
                                     </DataTrigger>
-                                    <DataTrigger Binding="{Binding ConnectionState}" Value="NOT TESTED">
+                                    <DataTrigger Binding="{Binding LastTestState}" Value="NOT TESTED">
                                         <Setter Property="Foreground" Value="Gray" />
                                     </DataTrigger>
                                 </Style.Triggers>

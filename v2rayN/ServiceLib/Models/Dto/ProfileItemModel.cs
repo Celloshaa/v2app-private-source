@@ -15,6 +15,9 @@ public partial class ProfileItemModel : ReactiveObject
     [Reactive] public partial string ConnectionStage { get; set; } = string.Empty;
     [Reactive] public partial string ConnectionReason { get; set; } = string.Empty;
     [Reactive] public partial string ConnectionEvidence { get; set; } = string.Empty;
+    [Reactive] public partial string LastTestState { get; set; } = string.Empty;
+    [Reactive] public partial string LastTestStage { get; set; } = string.Empty;
+    [Reactive] public partial string LastTestReason { get; set; } = string.Empty;
     public string IndexId { get; set; }
     public EConfigType ConfigType { get; set; }
     public string Remarks { get; set; }

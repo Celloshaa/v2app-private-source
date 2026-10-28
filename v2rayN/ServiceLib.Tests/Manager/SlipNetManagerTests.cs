@@ -24,6 +24,128 @@ public class SlipNetManagerTests
     }
 
     [Test]
+    public async Task PlainOfficialProfile_UsesEmbeddedNameAndPreservesCanonicalUriExactly()
+    {
+        var fields = Enumerable.Repeat(string.Empty, 62).ToArray();
+        fields[0] = "24";
+        fields[1] = "vaydns";
+        fields[2] = "VayDNS Synthetic Profile";
+        fields[3] = "example.invalid";
+        var canonical = Global.SlipNetProtocolShare
+            + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(string.Join('|', fields)));
+
+        var node = SlipNetFmt.Resolve(canonical, out var message);
+
+        await (node is not null).Should().BeTrue();
+        await message.Should().BeEqualTo(string.Empty);
+        await node!.Remarks.Should().BeEqualTo("VayDNS Synthetic Profile");
+        await node.Address.Should().BeEqualTo(canonical);
+        await SlipNetFmt.ToUri(node).Should().BeEqualTo(canonical);
+        await SlipNetFmt.GetDisplayName(canonical, "SlipNet").Should().BeEqualTo("VayDNS Synthetic Profile");
+    }
+
+    [Test]
+    public async Task SlipNetDisplayName_PreservesExplicitUserOverrideAndFallsBackSafely()
+    {
+        var fields = Enumerable.Repeat(string.Empty, 11).ToArray();
+        fields[0] = "1";
+        fields[1] = "ss";
+        fields[2] = "Embedded Name";
+        var canonical = Global.SlipNetProtocolShare
+            + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(string.Join('|', fields)));
+
+        await SlipNetFmt.GetDisplayName(canonical, "My Manual Name").Should().BeEqualTo("My Manual Name");
+        await SlipNetFmt.GetDisplayName(canonical, "SlipNet").Should().BeEqualTo("Embedded Name");
+        await SlipNetFmt.GetDisplayName("slipnet://not-base64", "SlipNet").Should().BeEqualTo("SlipNet");
+        await SlipNetFmt.GetDisplayName("slipnet-enc://AAECAwQFBg==", null).Should().BeEqualTo("SlipNet");
+    }
+
+    [Test]
+    public async Task SlipNetDisplayName_FollowsOfficialForwardCompatibleHeader()
+    {
+        var fields = Enumerable.Repeat(string.Empty, 80).ToArray();
+        fields[0] = "99";
+        fields[1] = "vaydns";
+        fields[2] = "Future Name";
+        var canonical = Global.SlipNetProtocolShare
+            + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(string.Join('|', fields)));
+
+        var node = SlipNetFmt.Resolve(canonical, out _);
+
+        await node!.Remarks.Should().BeEqualTo("Future Name");
+        await SlipNetFmt.ToUri(node).Should().BeEqualTo(canonical);
+    }
+
+    [Test]
+    public async Task SlipNetDisplayName_RejectsMalformedMetadataWithoutChangingOpaqueConfig()
+    {
+        var payloads = new[]
+        {
+            "0|ss|Unsupported" + new string('|', 8),
+            "invalid|ss|Unsupported" + new string('|', 8),
+            "24|vaydns|Truncated",
+            "24|vaydns|  " + new string('|', 8),
+            "24|vaydns|Injected\nName" + new string('|', 8),
+            "24|vaydns|Name\0" + new string('|', 8)
+        };
+        foreach (var payload in payloads)
+        {
+            var canonical = Global.SlipNetProtocolShare
+                + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(payload));
+            var node = SlipNetFmt.Resolve(canonical, out _);
+            await node!.Remarks.Should().BeEqualTo("SlipNet");
+            await SlipNetFmt.ToUri(node).Should().BeEqualTo(canonical);
+        }
+
+        var invalidUtf8 = Global.SlipNetProtocolShare + Convert.ToBase64String([0xff, 0xfe, 0xfd]);
+        await SlipNetFmt.GetDisplayName(invalidUtf8).Should().BeEqualTo("SlipNet");
+    }
+
+    [Test]
+    public async Task SlipNetDisplayName_PreservesUnicodeNameInRowsAndBridgeWithoutLeakingUri()
+    {
+        const string name = "مسیر آزمایشی 🌐";
+        var fields = Enumerable.Repeat(string.Empty, 62).ToArray();
+        fields[0] = "24";
+        fields[1] = "vaydns";
+        fields[2] = name;
+        var canonical = Global.SlipNetProtocolShare
+            + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(string.Join('|', fields)));
+        var source = new ProfileItem
+        {
+            ConfigType = EConfigType.SlipNet,
+            Remarks = "SlipNet",
+            Address = canonical
+        };
+
+        var bridge = SlipNetManager.CreateBridgeProfile(source, 39110);
+
+        await SlipNetFmt.GetDisplayName(canonical, source.Remarks).Should().BeEqualTo(name);
+        await bridge.Remarks.Should().BeEqualTo(name);
+        await bridge.Address.Should().BeEqualTo(Global.Loopback);
+        await SlipNetFmt.ToUri(source).Should().BeEqualTo(canonical);
+    }
+
+    [Test]
+    public async Task SlipNetEditorNamePolicy_TracksAutomaticNameButPreservesManualRename()
+    {
+        await ServiceLib.ViewModels.SlipNetViewModel.ResolveRemarksAfterUriChange(
+            "SlipNet",
+            "First config",
+            "Second config").Should().BeEqualTo("Second config");
+
+        await ServiceLib.ViewModels.SlipNetViewModel.ResolveRemarksAfterUriChange(
+            "First config",
+            "First config",
+            "Second config").Should().BeEqualTo("Second config");
+
+        await ServiceLib.ViewModels.SlipNetViewModel.ResolveRemarksAfterUriChange(
+            "Personal label",
+            "Second config",
+            "Third config").Should().BeEqualTo("Personal label");
+    }
+
+    [Test]
     public async Task BridgeProfile_UsesOnlyLocalSocksAndDoesNotExposeCanonicalUri()
     {
         const string canonical = "slipnet://opaque-secret-payload";

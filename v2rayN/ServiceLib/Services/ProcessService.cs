@@ -8,7 +8,21 @@ public class ProcessService : IDisposable
 
     public int Id => _process.Id;
     public IntPtr Handle => _process.Handle;
-    public bool HasExited => _process.HasExited;
+    public bool HasExited
+    {
+        get
+        {
+            try
+            {
+                return _isDisposed || _process.HasExited;
+            }
+            catch (InvalidOperationException)
+            {
+                return true;
+            }
+        }
+    }
+    public event EventHandler? Exited;
 
     public ProcessService(
         string fileName,
@@ -46,6 +60,8 @@ public class ProcessService : IDisposable
                 _process.StartInfo.Environment[kv.Key] = kv.Value;
             }
         }
+
+        _process.Exited += (_, _) => Exited?.Invoke(this, EventArgs.Empty);
 
         if (displayLog)
         {

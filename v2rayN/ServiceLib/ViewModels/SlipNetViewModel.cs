@@ -94,7 +94,7 @@ public partial class SlipNetViewModel : MyReactiveObject, ICloseable
         SelectedSource.ConfigType = EConfigType.SlipNet;
         SelectedSource.CoreType = ECoreType.Xray;
 
-        Remarks = SelectedSource.Remarks.IsNullOrEmpty() ? "SlipNet" : SelectedSource.Remarks;
+        Remarks = SlipNetFmt.GetDisplayName(SelectedSource.Address, SelectedSource.Remarks);
         RawUri = SelectedSource.Address;
         var extra = SelectedSource.GetProtocolExtra();
         DnsOverride = extra.SlipNetDns ?? string.Empty;
@@ -115,8 +115,15 @@ public partial class SlipNetViewModel : MyReactiveObject, ICloseable
         VayMaxLabels = extra.SlipNetVayMaxLabels;
         VayClientIdSize = extra.SlipNetVayClientIdSize;
 
+        var automaticRemarks = SlipNetFmt.GetDisplayName(RawUri);
         this.WhenAnyValue(x => x.RawUri)
-            .Subscribe(_ => this.RaisePropertyChanged(nameof(MaskedUri)));
+            .Subscribe(uri =>
+            {
+                var nextAutomaticRemarks = SlipNetFmt.GetDisplayName(uri);
+                Remarks = ResolveRemarksAfterUriChange(Remarks, automaticRemarks, nextAutomaticRemarks);
+                automaticRemarks = nextAutomaticRemarks;
+                this.RaisePropertyChanged(nameof(MaskedUri));
+            });
 
         this.Changed
             .Where(change => change.PropertyName is not nameof(ConnectCommandPreview)
@@ -127,6 +134,19 @@ public partial class SlipNetViewModel : MyReactiveObject, ICloseable
             .Subscribe(_ => RefreshCommandPreviews());
 
         RefreshCommandPreviews();
+    }
+
+    internal static string ResolveRemarksAfterUriChange(
+        string? currentRemarks,
+        string? previousAutomaticRemarks,
+        string nextAutomaticRemarks)
+    {
+        var current = currentRemarks?.TrimEx() ?? string.Empty;
+        return current.IsNullOrEmpty()
+            || string.Equals(current, "SlipNet", StringComparison.Ordinal)
+            || string.Equals(current, previousAutomaticRemarks, StringComparison.Ordinal)
+                ? nextAutomaticRemarks
+                : current;
     }
 
     public async Task<bool> SaveAsync()
