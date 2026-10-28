@@ -1,0 +1,68 @@
+FINAL WINDOWS ACCEPTANCE - 2026-10-26
+
+Artifact gates
+- Focused affected tests: 41/41 PASS.
+- Windows Release project build: PASS, 0 warnings, 0 errors.
+- Main Profiles UI / progressive Smart Test / Cancel: PASS.
+- SlipNet v2.5.5 GUI parity and bundled resolver asset: PASS.
+- Normal cleanup: PASS, zero owned residue.
+- Forced-owner crash cleanup: PASS, zero owned residue; owned WinDivert removed; system proxy/routes and production hashes unchanged.
+
+Current live network check using the final product code and recorded preferred route:
+- 01 direct IP REALITY: TIMEOUT at the 5 s pair cap.
+- 02 direct domain REALITY: TIMEOUT at the 5 s pair cap.
+- 03 CDN WS + tcpseg pos 0,1 r260: PASS.
+- 04 CDN XHTTP + tcpseg r260: PASS.
+- 10 true-fronting WS + tcpseg r260: PASS.
+- 11 CDN WS IPv6-origin + tcpseg r260: PASS.
+
+The two REALITY profiles remain structurally valid historical stable routes, but they are not currently producing egress on this access path. The application does not relabel them as PASS.
+
+No external START/STOP scripts are required for normal use.
+This is a private personal package containing private route data under defaults\default-imports.txt.
+
+HOTFIX ACCEPTANCE - 2026-10-27
+- Release build: PASS, 0 warnings, 0 errors.
+- Focused Set Active test: 1/1 PASS.
+- Real Windows UI smoke: a TIMEOUT condition exposed enabled Set as active, invocation succeeded, and Active route updated.
+- Smart Test status no longer gates activation.
+- Condition status color is bound to PASS/FAIL/TIMEOUT state, not only elapsed delay.
+- Live six-route regression check: 4 PASS / 0 FAIL / 2 TIMEOUT; same current network truth as before the hotfix.
+- Cleanup after UI and live checks: zero owned process residue; external process set preserved.
+- Full ServiceLib test suite: 178/180 PASS; two pre-existing unrelated Zapret compatibility/AutoTest assertions remain outside this hotfix.
+
+SMART TEST CONCURRENCY HOTFIX ACCEPTANCE - 2026-10-27 R2
+- Upstream v2rayN behavior confirmed: Real Ping uses concurrent selected-item probing.
+- Windows Release build: PASS, 0 warnings, 0 errors.
+- Focused scheduler / 5-second cap / Set Active regression tests: 3/3 PASS.
+- Full ServiceLib tests: 179/181 PASS; the same two pre-existing unrelated Zapret compatibility/AutoTest assertions remain failing.
+- Live Smart Test matrix: 36/36 pairs completed in 28,591 ms; max observed concurrency 6; 12 PASS / 0 FAIL / 24 TIMEOUT.
+- Preferred-route correctness check: all 6 concurrent statuses exactly matched immediate sequential statuses (01/02 TIMEOUT; 03/04/10/11 PASS).
+- Initial unsafe attempt exposed SQLite savepoint races and was rejected; r2 serializes only config preparation and eliminated those false FAILs.
+- Real lightning-button UI smoke: max 3 owned Xray processes and 3 visible TESTING rows concurrently; Cancel PASS.
+- Cleanup after full matrix and UI smoke: zero owned xray/winws2/slipnet/lifecycle residue; external process set preserved.
+
+R3 PROFILES / SLIPNET / REAL-PING ACCEPTANCE - 2026-10-27
+- Windows Release build: PASS, 0 warnings, 0 errors.
+- Focused virtual-child / active-strategy / activation / concurrency / 5-second-budget tests: 5/5 PASS.
+- Full ServiceLib suite: 183 total / 181 PASS / 2 FAIL; failures are the same pre-existing unrelated Zapret compatibility/AutoTest assertions.
+- Live 7-node matrix from the user's actual R2 state: 37/37 pairs; 13 PASS / 0 FAIL / 24 TIMEOUT; elapsed 33,689 ms.
+- Zapret PASS delays with v2rayN-equivalent Real Ping semantics: 244-275 ms in the full matrix.
+- SlipNet Native in all-connections matrix: PASS 726 ms.
+- SlipNet Native individual test: PASS 522 ms.
+- Rendered WPF UI: child context-menu parity with parent PASS for Set active/Edit/Clone/Remove/TCP ping/Real delay/download speed/Share.
+- Rendered WPF UI: activating the generic Zapret child changed the Active label to that exact child and the child remained selected.
+- Rendered WPF UI: exact child Real Delay PASS 234 ms.
+- Rendered WPF UI: SlipNet Native Real Delay enabled and PASS 680 ms; Edit enabled.
+- After SlipNet test the prior active Zapret child was restored.
+- Live cleanup: zero owned Xray/winws2/SlipNet/lifecycle remainder; unrelated vanilla v2rayN/Xray process set preserved.
+- Persistent package DB integrity: ok; 7 profiles; 1 SlipNet profile.
+
+R4 SMART TEST FALSE-FAIL / FIND-DOMAINS ACCEPTANCE - 2026-10-27
+- Windows Release build: PASS, 0 warnings, 0 errors.
+- Focused regression tests: 4/4 PASS (Xray exact-port isolated config, sing-box exact-port isolated config, resolver capability by actual targets, main-matrix capability by actual targets).
+- Full ServiceLib suite: 187 total / 185 PASS / 2 FAIL; failures are the same pre-existing unrelated Zapret compatibility/AutoTest assertions.
+- Smart Test no longer inherits second local/LAN listener ports into parallel isolated workers, eliminating deterministic adjacent-port bind collisions that could falsely mark working configs FAIL.
+- Harness/config/core-start failures are ERROR; FAIL denotes a completed egress probe failure.
+- Main Profiles grid exposes Find Domains only when the resolver has at least one real editable target; server-address hostname/IP form alone does not decide capability.
+- P6 boundary preserved: REALITY serverName/SNI remains node-native and is not exposed generically; a REALITY transport with a genuine Host/authority target can still expose Find Domains.

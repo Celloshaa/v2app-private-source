@@ -1,0 +1,127 @@
+<Project Sdk="Microsoft.NET.Sdk.WindowsDesktop">
+  <PropertyGroup>
+    <AssemblyName>v2rayN</AssemblyName>
+    <GenerateAssemblyInfo>False</GenerateAssemblyInfo>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>True</UseWPF>
+    <TargetFramework>netcoreapp1.0</TargetFramework>
+  </PropertyGroup>
+  <PropertyGroup>
+    <LangVersion>12.0</LangVersion>
+    <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <PropertyGroup>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <RootNamespace />
+  </PropertyGroup>
+  <ItemGroup>
+    <None Remove="views/clashconnectionsview.baml" />
+    <None Remove="views/addserver2window.baml" />
+    <None Remove="views/fullconfigtemplatewindow.baml" />
+    <None Remove="views/checkupdateview.baml" />
+    <None Remove="views/addserverwindow.baml" />
+    <None Remove="views/routingrulesettingwindow.baml" />
+    <None Remove="views/subeditwindow.baml" />
+    <None Remove="views/routingsettingwindow.baml" />
+    <None Remove="views/mainwindow.baml" />
+    <None Remove="views/statusbarview.baml" />
+    <None Remove="views/globalhotkeysettingwindow.baml" />
+    <None Remove="views/bypasslabwindow.baml" />
+    <None Remove="views/domainresolverwindow.baml" />
+    <None Remove="views/routingruledetailswindow.baml" />
+    <None Remove="views/optionsettingwindow.baml" />
+    <None Remove="views/themesettingview.baml" />
+    <None Remove="views/subsettingwindow.baml" />
+    <None Remove="resources/v2rayn.ico" />
+    <None Remove="resources/notifyicon2.ico" />
+    <None Remove="resources/notifyicon3.ico" />
+    <None Remove="views/dnssettingwindow.baml" />
+    <None Remove="resources/notifyicon1.ico" />
+    <None Remove="resources/notifyicon4.ico" />
+    <None Remove="views/qrcodeview.baml" />
+    <None Remove="views/backupandrestoreview.baml" />
+    <None Remove="views/profilesselectwindow.baml" />
+    <None Remove="views/profilesview.baml" />
+    <None Remove="views/msgview.baml" />
+    <None Remove="views/clashproxiesview.baml" />
+    <None Remove="views/addgroupserverwindow.baml" />
+    <None Remove="app.baml" />
+    <None Remove="views/slipnetwindow.baml" />
+    <None Remove="v2rayN.Resources.v2rayN.ico" />
+    <EmbeddedResource Include="views/clashconnectionsview.baml" LogicalName="views/clashconnectionsview.baml" />
+    <EmbeddedResource Include="views/addserver2window.baml" LogicalName="views/addserver2window.baml" />
+    <EmbeddedResource Include="views/fullconfigtemplatewindow.baml" LogicalName="views/fullconfigtemplatewindow.baml" />
+    <EmbeddedResource Include="views/checkupdateview.baml" LogicalName="views/checkupdateview.baml" />
+    <EmbeddedResource Include="views/addserverwindow.baml" LogicalName="views/addserverwindow.baml" />
+    <EmbeddedResource Include="views/routingrulesettingwindow.baml" LogicalName="views/routingrulesettingwindow.baml" />
+    <EmbeddedResource Include="views/subeditwindow.baml" LogicalName="views/subeditwindow.baml" />
+    <EmbeddedResource Include="views/routingsettingwindow.baml" LogicalName="views/routingsettingwindow.baml" />
+    <EmbeddedResource Include="views/mainwindow.baml" LogicalName="views/mainwindow.baml" />
+    <EmbeddedResource Include="views/statusbarview.baml" LogicalName="views/statusbarview.baml" />
+    <EmbeddedResource Include="views/globalhotkeysettingwindow.baml" LogicalName="views/globalhotkeysettingwindow.baml" />
+    <EmbeddedResource Include="views/bypasslabwindow.baml" LogicalName="views/bypasslabwindow.baml" />
+    <EmbeddedResource Include="views/domainresolverwindow.baml" LogicalName="views/domainresolverwindow.baml" />
+    <EmbeddedResource Include="views/routingruledetailswindow.baml" LogicalName="views/routingruledetailswindow.baml" />
+    <EmbeddedResource Include="views/optionsettingwindow.baml" LogicalName="views/optionsettingwindow.baml" />
+    <EmbeddedResource Include="views/themesettingview.baml" LogicalName="views/themesettingview.baml" />
+    <EmbeddedResource Include="views/subsettingwindow.baml" LogicalName="views/subsettingwindow.baml" />
+    <EmbeddedResource Include="resources/v2rayn.ico" LogicalName="resources/v2rayn.ico" />
+    <EmbeddedResource Include="resources/notifyicon2.ico" LogicalName="resources/notifyicon2.ico" />
+    <EmbeddedResource Include="resources/notifyicon3.ico" LogicalName="resources/notifyicon3.ico" />
+    <EmbeddedResource Include="views/dnssettingwindow.baml" LogicalName="views/dnssettingwindow.baml" />
+    <EmbeddedResource Include="resources/notifyicon1.ico" LogicalName="resources/notifyicon1.ico" />
+    <EmbeddedResource Include="resources/notifyicon4.ico" LogicalName="resources/notifyicon4.ico" />
+    <EmbeddedResource Include="views/qrcodeview.baml" LogicalName="views/qrcodeview.baml" />
+    <EmbeddedResource Include="views/backupandrestoreview.baml" LogicalName="views/backupandrestoreview.baml" />
+    <EmbeddedResource Include="views/profilesselectwindow.baml" LogicalName="views/profilesselectwindow.baml" />
+    <EmbeddedResource Include="views/profilesview.baml" LogicalName="views/profilesview.baml" />
+    <EmbeddedResource Include="views/msgview.baml" LogicalName="views/msgview.baml" />
+    <EmbeddedResource Include="views/clashproxiesview.baml" LogicalName="views/clashproxiesview.baml" />
+    <EmbeddedResource Include="views/addgroupserverwindow.baml" LogicalName="views/addgroupserverwindow.baml" />
+    <EmbeddedResource Include="app.baml" LogicalName="app.baml" />
+    <EmbeddedResource Include="views/slipnetwindow.baml" LogicalName="views/slipnetwindow.baml" />
+    <EmbeddedResource Include="v2rayN.Resources.v2rayN.ico" LogicalName="v2rayN.Resources.v2rayN.ico" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="PresentationCore" />
+    <Reference Include="Splat.Core">
+      <HintPath>artifacts/V2App-Windows-Desktop-Final-2026-10-27-r4/Splat.Core.dll</HintPath>
+    </Reference>
+    <Reference Include="ServiceLib">
+      <HintPath>artifacts/V2App-Windows-Desktop-Final-2026-10-27-r4/ServiceLib.dll</HintPath>
+    </Reference>
+    <Reference Include="ReactiveUI.Disposables">
+      <HintPath>artifacts/V2App-Windows-Desktop-Final-2026-10-27-r4/ReactiveUI.Disposables.dll</HintPath>
+    </Reference>
+    <Reference Include="ReactiveUI.Core">
+      <HintPath>artifacts/V2App-Windows-Desktop-Final-2026-10-27-r4/ReactiveUI.Core.dll</HintPath>
+    </Reference>
+    <Reference Include="ReactiveUI.Primitives">
+      <HintPath>artifacts/V2App-Windows-Desktop-Final-2026-10-27-r4/ReactiveUI.Primitives.dll</HintPath>
+    </Reference>
+    <Reference Include="ReactiveUI.Wpf">
+      <HintPath>artifacts/V2App-Windows-Desktop-Final-2026-10-27-r4/ReactiveUI.Wpf.dll</HintPath>
+    </Reference>
+    <Reference Include="MaterialDesignThemes.Wpf">
+      <HintPath>artifacts/V2App-Windows-Desktop-Final-2026-10-27-r4/MaterialDesignThemes.Wpf.dll</HintPath>
+    </Reference>
+    <Reference Include="H.NotifyIcon.Wpf">
+      <HintPath>artifacts/V2App-Windows-Desktop-Final-2026-10-27-r4/H.NotifyIcon.Wpf.dll</HintPath>
+    </Reference>
+    <Reference Include="System.Drawing.Common" />
+    <Reference Include="MaterialDesignColors">
+      <HintPath>artifacts/V2App-Windows-Desktop-Final-2026-10-27-r4/MaterialDesignColors.dll</HintPath>
+    </Reference>
+    <Reference Include="Microsoft.Win32.SystemEvents" />
+    <Reference Include="Splat.Logging">
+      <HintPath>artifacts/V2App-Windows-Desktop-Final-2026-10-27-r4/Splat.Logging.dll</HintPath>
+    </Reference>
+    <Reference Include="ReactiveUI">
+      <HintPath>artifacts/V2App-Windows-Desktop-Final-2026-10-27-r4/ReactiveUI.dll</HintPath>
+    </Reference>
+    <Reference Include="ReactiveUI.Primitives.Core">
+      <HintPath>artifacts/V2App-Windows-Desktop-Final-2026-10-27-r4/ReactiveUI.Primitives.Core.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+</Project>

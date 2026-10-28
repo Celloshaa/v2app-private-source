@@ -1,0 +1,134 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>ServiceLib</AssemblyName>
+    <GenerateAssemblyInfo>False</GenerateAssemblyInfo>
+    <TargetFramework>netcoreapp1.0</TargetFramework>
+  </PropertyGroup>
+  <PropertyGroup>
+    <LangVersion>12.0</LangVersion>
+    <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <PropertyGroup>
+    <RootNamespace />
+  </PropertyGroup>
+  <ItemGroup>
+    <None Remove="ServiceLib.Sample.chrome_roots_pem" />
+    <None Remove="ServiceLib.Sample.clash_mixin_yaml" />
+    <None Remove="ServiceLib.Sample.clash_tun_yaml" />
+    <None Remove="ServiceLib.Sample.custom_routing_black" />
+    <None Remove="ServiceLib.Sample.custom_routing_global" />
+    <None Remove="ServiceLib.Sample.custom_routing_white" />
+    <None Remove="ServiceLib.Sample.dns_singbox_normal" />
+    <None Remove="ServiceLib.Sample.dns_v2ray_normal" />
+    <None Remove="ServiceLib.Sample.kill_as_sudo_linux_sh" />
+    <None Remove="ServiceLib.Sample.kill_as_sudo_osx_sh" />
+    <None Remove="ServiceLib.Sample.mozilla_roots_pem" />
+    <None Remove="ServiceLib.Sample.pac" />
+    <None Remove="ServiceLib.Sample.proxy_set_linux_sh" />
+    <None Remove="ServiceLib.Sample.proxy_set_osx_sh" />
+    <None Remove="ServiceLib.Sample.SampleClientConfig" />
+    <None Remove="ServiceLib.Sample.SampleHttpRequest" />
+    <None Remove="ServiceLib.Sample.SampleHttpResponse" />
+    <None Remove="ServiceLib.Sample.SampleInbound" />
+    <None Remove="ServiceLib.Sample.SampleOutbound" />
+    <None Remove="ServiceLib.Sample.SampleTunInbound" />
+    <None Remove="ServiceLib.Sample.SampleTunRules" />
+    <None Remove="ServiceLib.Sample.SingboxSampleClientConfig" />
+    <None Remove="ServiceLib.Sample.SingboxSampleOutbound" />
+    <None Remove="ServiceLib.Sample.tun_singbox_dns" />
+    <None Remove="ServiceLib.Sample.tun_singbox_inbound" />
+    <None Remove="ServiceLib.Sample.tun_singbox_rules" />
+    <None Remove="ServiceLib.Sample.linux_autostart_config" />
+    <None Remove="ServiceLib.Sample.singbox_fakeip_filter" />
+    <EmbeddedResource Include="ServiceLib.Sample.chrome_roots_pem" LogicalName="ServiceLib.Sample.chrome_roots_pem" />
+    <EmbeddedResource Include="ServiceLib.Sample.clash_mixin_yaml" LogicalName="ServiceLib.Sample.clash_mixin_yaml" />
+    <EmbeddedResource Include="ServiceLib.Sample.clash_tun_yaml" LogicalName="ServiceLib.Sample.clash_tun_yaml" />
+    <EmbeddedResource Include="ServiceLib.Sample.custom_routing_black" LogicalName="ServiceLib.Sample.custom_routing_black" />
+    <EmbeddedResource Include="ServiceLib.Sample.custom_routing_global" LogicalName="ServiceLib.Sample.custom_routing_global" />
+    <EmbeddedResource Include="ServiceLib.Sample.custom_routing_white" LogicalName="ServiceLib.Sample.custom_routing_white" />
+    <EmbeddedResource Include="ServiceLib.Sample.dns_singbox_normal" LogicalName="ServiceLib.Sample.dns_singbox_normal" />
+    <EmbeddedResource Include="ServiceLib.Sample.dns_v2ray_normal" LogicalName="ServiceLib.Sample.dns_v2ray_normal" />
+    <EmbeddedResource Include="ServiceLib.Sample.kill_as_sudo_linux_sh" LogicalName="ServiceLib.Sample.kill_as_sudo_linux_sh" />
+    <EmbeddedResource Include="ServiceLib.Sample.kill_as_sudo_osx_sh" LogicalName="ServiceLib.Sample.kill_as_sudo_osx_sh" />
+    <EmbeddedResource Include="ServiceLib.Sample.mozilla_roots_pem" LogicalName="ServiceLib.Sample.mozilla_roots_pem" />
+    <EmbeddedResource Include="ServiceLib.Sample.pac" LogicalName="ServiceLib.Sample.pac" />
+    <EmbeddedResource Include="ServiceLib.Sample.proxy_set_linux_sh" LogicalName="ServiceLib.Sample.proxy_set_linux_sh" />
+    <EmbeddedResource Include="ServiceLib.Sample.proxy_set_osx_sh" LogicalName="ServiceLib.Sample.proxy_set_osx_sh" />
+    <EmbeddedResource Include="ServiceLib.Sample.SampleClientConfig" LogicalName="ServiceLib.Sample.SampleClientConfig" />
+    <EmbeddedResource Include="ServiceLib.Sample.SampleHttpRequest" LogicalName="ServiceLib.Sample.SampleHttpRequest" />
+    <EmbeddedResource Include="ServiceLib.Sample.SampleHttpResponse" LogicalName="ServiceLib.Sample.SampleHttpResponse" />
+    <EmbeddedResource Include="ServiceLib.Sample.SampleInbound" LogicalName="ServiceLib.Sample.SampleInbound" />
+    <EmbeddedResource Include="ServiceLib.Sample.SampleOutbound" LogicalName="ServiceLib.Sample.SampleOutbound" />
+    <EmbeddedResource Include="ServiceLib.Sample.SampleTunInbound" LogicalName="ServiceLib.Sample.SampleTunInbound" />
+    <EmbeddedResource Include="ServiceLib.Sample.SampleTunRules" LogicalName="ServiceLib.Sample.SampleTunRules" />
+    <EmbeddedResource Include="ServiceLib.Sample.SingboxSampleClientConfig" LogicalName="ServiceLib.Sample.SingboxSampleClientConfig" />
+    <EmbeddedResource Include="ServiceLib.Sample.SingboxSampleOutbound" LogicalName="ServiceLib.Sample.SingboxSampleOutbound" />
+    <EmbeddedResource Include="ServiceLib.Sample.tun_singbox_dns" LogicalName="ServiceLib.Sample.tun_singbox_dns" />
+    <EmbeddedResource Include="ServiceLib.Sample.tun_singbox_inbound" LogicalName="ServiceLib.Sample.tun_singbox_inbound" />
+    <EmbeddedResource Include="ServiceLib.Sample.tun_singbox_rules" LogicalName="ServiceLib.Sample.tun_singbox_rules" />
+    <EmbeddedResource Include="ServiceLib.Sample.linux_autostart_config" LogicalName="ServiceLib.Sample.linux_autostart_config" />
+    <EmbeddedResource Include="ServiceLib.Sample.singbox_fakeip_filter" LogicalName="ServiceLib.Sample.singbox_fakeip_filter" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="Splat.Core">
+      <HintPath>artifacts/V2App-Windows-Desktop-Final-2026-10-27-r4/Splat.Core.dll</HintPath>
+    </Reference>
+    <Reference Include="ReactiveUI">
+      <HintPath>artifacts/V2App-Windows-Desktop-Final-2026-10-27-r4/ReactiveUI.dll</HintPath>
+    </Reference>
+    <Reference Include="ReactiveUI.Primitives">
+      <HintPath>artifacts/V2App-Windows-Desktop-Final-2026-10-27-r4/ReactiveUI.Primitives.dll</HintPath>
+    </Reference>
+    <Reference Include="ReactiveUI.Primitives.Core">
+      <HintPath>artifacts/V2App-Windows-Desktop-Final-2026-10-27-r4/ReactiveUI.Primitives.Core.dll</HintPath>
+    </Reference>
+    <Reference Include="ReactiveUI.Disposables">
+      <HintPath>artifacts/V2App-Windows-Desktop-Final-2026-10-27-r4/ReactiveUI.Disposables.dll</HintPath>
+    </Reference>
+    <Reference Include="ReactiveUI.Core">
+      <HintPath>artifacts/V2App-Windows-Desktop-Final-2026-10-27-r4/ReactiveUI.Core.dll</HintPath>
+    </Reference>
+    <Reference Include="System.Net.IPNetwork">
+      <HintPath>artifacts/V2App-Windows-Desktop-Final-2026-10-27-r4/System.Net.IPNetwork.dll</HintPath>
+    </Reference>
+    <Reference Include="SQLite-net">
+      <HintPath>artifacts/V2App-Windows-Desktop-Final-2026-10-27-r4/SQLite-net.dll</HintPath>
+    </Reference>
+    <Reference Include="CliWrap">
+      <HintPath>artifacts/V2App-Windows-Desktop-Final-2026-10-27-r4/CliWrap.dll</HintPath>
+    </Reference>
+    <Reference Include="WebDav.Client">
+      <HintPath>artifacts/V2App-Windows-Desktop-Final-2026-10-27-r4/WebDav.Client.dll</HintPath>
+    </Reference>
+    <Reference Include="Downloader">
+      <HintPath>artifacts/V2App-Windows-Desktop-Final-2026-10-27-r4/Downloader.dll</HintPath>
+    </Reference>
+    <Reference Include="Microsoft.Win32.TaskScheduler">
+      <HintPath>artifacts/V2App-Windows-Desktop-Final-2026-10-27-r4/Microsoft.Win32.TaskScheduler.dll</HintPath>
+    </Reference>
+    <Reference Include="NLog">
+      <HintPath>artifacts/V2App-Windows-Desktop-Final-2026-10-27-r4/NLog.dll</HintPath>
+    </Reference>
+    <Reference Include="QRCoder">
+      <HintPath>artifacts/V2App-Windows-Desktop-Final-2026-10-27-r4/QRCoder.dll</HintPath>
+    </Reference>
+    <Reference Include="SkiaSharp">
+      <HintPath>artifacts/V2App-Windows-Desktop-Final-2026-10-27-r4/SkiaSharp.dll</HintPath>
+    </Reference>
+    <Reference Include="ZXing.SkiaSharp">
+      <HintPath>artifacts/V2App-Windows-Desktop-Final-2026-10-27-r4/ZXing.SkiaSharp.dll</HintPath>
+    </Reference>
+    <Reference Include="zxing">
+      <HintPath>artifacts/V2App-Windows-Desktop-Final-2026-10-27-r4/zxing.dll</HintPath>
+    </Reference>
+    <Reference Include="YamlDotNet">
+      <HintPath>artifacts/V2App-Windows-Desktop-Final-2026-10-27-r4/YamlDotNet.dll</HintPath>
+    </Reference>
+    <Reference Include="ServiceLib.UdpTest">
+      <HintPath>artifacts/V2App-Windows-Desktop-Final-2026-10-27-r4/ServiceLib.UdpTest.dll</HintPath>
+    </Reference>
+    <Reference Include="Microsoft.Extensions.Logging.Abstractions">
+      <HintPath>artifacts/V2App-Windows-Desktop-Final-2026-10-27-r4/Microsoft.Extensions.Logging.Abstractions.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+</Project>
