@@ -87,8 +87,11 @@ public partial class BypassLabViewModel : MyReactiveObject
             }
         }
 
-        var state = CoreManager.Instance.IsRunning ? "Connected" : "Selected · stopped";
-        CurrentNodeLabel = $"{state}: {CurrentNode.Remarks} → {condition}";
+        var activeStrategyId = ConnectionLabManager.GetActiveStrategyId(CurrentNode, _config);
+        var state = CoreManager.Instance.IsRouteRunning(CurrentNode.IndexId, activeStrategyId)
+            ? "Connected"
+            : "Selected · stopped";
+        CurrentNodeLabel = $"{state}: {CurrentNode.GetDisplayName()} → {condition}";
         PreferredLabel = $"Current condition: {condition}";
     }
 

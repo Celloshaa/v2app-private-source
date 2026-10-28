@@ -190,9 +190,9 @@ public partial class ProfilesSelectViewModel : MyReactiveObject, ICloseable
                     {
                         IndexId = t.IndexId,
                         ConfigType = t.ConfigType,
-                        Remarks = t.Remarks,
-                        Address = t.Address,
-                        Port = t.Port,
+                        Remarks = t.GetDisplayName(),
+                        Address = t.ConfigType == EConfigType.SlipNet ? SlipNetFmt.MaskUri(t.Address) : t.Address,
+                        Port = t.ConfigType == EConfigType.SlipNet ? 0 : t.Port,
                         //Security = t.Security,
                         Network = t.Network,
                         StreamSecurity = t.StreamSecurity,

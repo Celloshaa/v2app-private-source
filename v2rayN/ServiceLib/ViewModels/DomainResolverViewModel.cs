@@ -40,7 +40,7 @@ public partial class DomainResolverViewModel : MyReactiveObject
         CurrentNode = _initialNode ?? await ConfigHandler.GetDefaultServer(_config);
         CurrentNodeLabel = CurrentNode is null
             ? "No active node"
-            : $"{CurrentNode.Remarks} · {CurrentNode.ConfigType} · {CurrentNode.GetNetwork()} · {CurrentNode.Port}";
+            : $"{CurrentNode.GetDisplayName()} · {CurrentNode.ConfigType} · {CurrentNode.GetNetwork()} · {CurrentNode.Port}";
 
         RefreshTargets();
         RefreshCapabilities();

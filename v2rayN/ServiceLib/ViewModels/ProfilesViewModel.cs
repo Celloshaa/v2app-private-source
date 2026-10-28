@@ -437,9 +437,7 @@ public partial class ProfilesViewModel : MyReactiveObject
                     {
                         IndexId = t.IndexId,
                         ConfigType = t.ConfigType,
-                        Remarks = t.ConfigType == EConfigType.SlipNet
-                            ? SlipNetFmt.GetDisplayName(t.Address, t.Remarks)
-                            : t.Remarks,
+                        Remarks = t.GetDisplayName(),
                         Address = t.ConfigType == EConfigType.SlipNet ? SlipNetFmt.MaskUri(t.Address) : t.Address,
                         Port = t.ConfigType == EConfigType.SlipNet ? 0 : t.Port,
                         //Security = t.Security,
@@ -1160,9 +1158,7 @@ public partial class ProfilesViewModel : MyReactiveObject
             .FirstOrDefault(x => x.StrategyId == activeStrategyId)?.StrategyName
             ?? BypassProfileManager.GetDisplayName(activeStrategyId);
 
-        var currentDisplayName = current.ConfigType == EConfigType.SlipNet
-            ? SlipNetFmt.GetDisplayName(current.Address, current.Remarks)
-            : current.Remarks;
+        var currentDisplayName = current.GetDisplayName();
         ActiveRouteLabel = $"{(CoreManager.Instance.IsRouteRunning(current.IndexId, activeStrategyId) ? "Active" : "Selected")}: {currentDisplayName} → {condition}";
     }
 
@@ -1247,9 +1243,7 @@ public partial class ProfilesViewModel : MyReactiveObject
 
         try
         {
-            var nodeDisplayName = node.ConfigType == EConfigType.SlipNet
-                ? SlipNetFmt.GetDisplayName(node.Address, node.Remarks)
-                : node.Remarks;
+            var nodeDisplayName = node.GetDisplayName();
             SmartTestStatus = $"Testing {nodeDisplayName} · {selected.ConnectionStrategyName}";
             var result = await ConnectionLabManager.Instance.RunPairAsync(node, strategyId, CancellationToken.None, progress);
             if (!selected.IsConnectionCondition)

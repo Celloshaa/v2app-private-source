@@ -55,9 +55,14 @@ public partial class ProfileItemModel : ReactiveObject
     [Reactive]
     public partial string TotalDown { get; set; }
 
+    public string GetDisplayName()
+        => ConfigType == EConfigType.SlipNet
+            ? SlipNetFmt.GetDisplayName(Address, Remarks)
+            : Remarks ?? string.Empty;
+
     public string GetSummary()
     {
-        var summary = $"[{ConfigType}] {Remarks}";
+        var summary = $"[{ConfigType}] {GetDisplayName()}";
         if (!ConfigType.IsComplexType())
         {
             summary += $"({Address}:{Port})";

@@ -121,6 +121,19 @@ public class SlipNetManagerTests
         var bridge = SlipNetManager.CreateBridgeProfile(source, 39110);
 
         await SlipNetFmt.GetDisplayName(canonical, source.Remarks).Should().BeEqualTo(name);
+        await source.GetDisplayName().Should().BeEqualTo(name);
+        await source.GetSummary().Should().BeEqualTo($"[SlipNet] {name}");
+        await source.GetSummary().Contains(canonical, StringComparison.Ordinal).Should().BeFalse();
+        var model = new ProfileItemModel
+        {
+            ConfigType = EConfigType.SlipNet,
+            Remarks = "SlipNet",
+            Address = canonical,
+            Port = 0
+        };
+        await model.GetDisplayName().Should().BeEqualTo(name);
+        await model.GetSummary().Should().BeEqualTo($"[SlipNet] {name}");
+        await model.GetSummary().Contains(canonical, StringComparison.Ordinal).Should().BeFalse();
         await bridge.Remarks.Should().BeEqualTo(name);
         await bridge.Address.Should().BeEqualTo(Global.Loopback);
         await SlipNetFmt.ToUri(source).Should().BeEqualTo(canonical);

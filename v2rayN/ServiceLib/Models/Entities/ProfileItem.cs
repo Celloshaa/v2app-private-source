@@ -24,17 +24,23 @@ public class ProfileItem
 
     #region function
 
+    public string GetDisplayName()
+        => ConfigType == EConfigType.SlipNet
+            ? SlipNetFmt.GetDisplayName(Address, Remarks)
+            : Remarks;
+
     public string GetSummary()
     {
+        var displayName = GetDisplayName();
         if (ConfigType == EConfigType.SlipNet)
         {
-            return $"[SlipNet] {Remarks}";
+            return $"[SlipNet] {displayName}";
         }
 
         var summary = $"[{ConfigType.ToString()}] ";
         if (IsComplex())
         {
-            summary += $"[{CoreType.ToString()}]{Remarks}";
+            summary += $"[{CoreType.ToString()}]{displayName}";
         }
         else
         {
@@ -45,7 +51,7 @@ public class ProfileItem
                 > 1 => $"***{arrAddr.Last()}",
                 _ => Address
             };
-            summary += $"{Remarks}({addr}:{Port})";
+            summary += $"{displayName}({addr}:{Port})";
         }
         return summary;
     }
