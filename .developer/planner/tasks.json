@@ -1,0 +1,109 @@
+{
+  "tasks": [
+    {
+      "id": "90e99029-e288-454b-b0d3-8a323d7b4981",
+      "name": "Phase 1 - Freeze Windows authority and Android parity contract",
+      "description": "Complete repository onboarding and make the latest proven Windows behavior the durable reference for all later Android work. Record the exact Windows reference hierarchy (8187ad0 > c051f48 > 5f190c9 > upstream 7.25.6/1883178b), custom feature map, R4-to-final-to-fix evolution, post-final correctness lessons, CI-only/no-heavy-server constraints, Android-source status, no-phone validation architecture, and GitHub Actions storage cleanup policy. This phase changes documentation/rules only; it must not compile, test, package, or alter runtime code.",
+      "notes": "Current-turn phase. The previous Windows Runner arsham is offline, so 8187ad0 is the latest pushed/proven behavior; any later unpushed desktop-only state must not be assumed.",
+      "status": "completed",
+      "dependencies": [],
+      "createdAt": "2026-12-01T16:06:51.859Z",
+      "updatedAt": "2026-12-01T16:08:30.509Z",
+      "relatedFiles": [
+        {
+          "path": "shrimp-rules.md",
+          "type": "CREATE",
+          "description": "AI operational rules and non-negotiable execution constraints"
+        },
+        {
+          "path": "docs/windows-android-parity-authority.md",
+          "type": "CREATE",
+          "description": "Detailed Windows evidence, feature map, lessons and Android behavioral contract"
+        },
+        {
+          "path": ".github/workflows",
+          "type": "REFERENCE",
+          "description": "Existing hosted build/test patterns and artifact handling"
+        },
+        {
+          "path": "v2rayN/ServiceLib",
+          "type": "REFERENCE",
+          "description": "Windows custom runtime, model and view-model evidence"
+        }
+      ],
+      "implementationGuide": "1. Verify the exact refs and upstream baseline from repository/GitHub evidence. 2. Keep root shrimp-rules.md as AI operational authority. 3. Keep docs/windows-android-parity-authority.md as evidence/behavioral contract. 4. Verify both documents cover SOCKS 10809, owned ports, durable state, route identity, test/live separation, readiness+egress, Direct/Zapret isolation, cleanup, TLS/Lua validation, lifecycle logs, display/masking, Android source absence, ARMv7/emulator split CI, artifact cleanup and cache preservation. 5. Do only read-only/non-executable sanitation on the Developer Runner.",
+      "verificationCriteria": "Pass when the two authority documents exist and accurately pin the four reference levels, enumerate the custom subsystem and post-final corrections, state that no Android source is currently available, require GitHub Actions for executable work, forbid heavy/local builds, specify short-lived intermediate artifact cleanup without cache purging, and define the split rooted-emulator plus armeabi-v7a hosted acceptance model. Verification must use file/Git inspection only.",
+      "analysisResult": "Use the latest proven Windows behavior at 8187ad0 as the primary Android parity reference, with c051f48, R4 5f190c9 and upstream 2dust/v2rayN 7.25.6/1883178b as lower evidence layers. All executable build/test/package work must run in GitHub Actions; heavy work on the Developer Runner is forbidden. No Android source is currently available, so implementation must first recover or explicitly establish it. Without a physical phone, acceptance must split Android emulator integration/root-like behavior from explicit armeabi-v7a/native validation. Intermediate Actions artifacts must be short-lived/deleted after consumption while useful caches are preserved.",
+      "summary": "Phase 1 is complete. The repository is fully onboarded against exact Windows and upstream refs; the AI rules and parity authority document capture the complete custom Windows feature/evolution map, post-final correction lessons, GitHub-Actions-only execution constraint, Android-source absence, rooted-emulator plus armeabi-v7a hosted validation design, and bounded artifact cleanup policy. Only documentation/planning state changed, and verification used non-executable Git/file inspection.",
+      "completedAt": "2026-12-01T16:08:30.507Z"
+    },
+    {
+      "id": "30de6745-2cb6-4eeb-bd52-952df54b118b",
+      "name": "Phase 2 - Establish Android source and implement Windows behavioral parity",
+      "description": "Recover the prior Android source from a verifiable repository/artifact if it becomes available; otherwise establish a new Android target explicitly. Then implement the latest Windows behavioral contracts in Android without mechanically translating Windows APIs. Preserve route/strategy identity, Smart Test acceptance and isolation, Zapret/SlipNet-equivalent lifecycle semantics, root/VPN/network ownership, cleanup, security validation, canonical presentation, and armeabi-v7a packaging. Work in bounded implementation batches and use only GitHub Actions for executable verification.",
+      "notes": "If old Android source is recovered, compare it against the parity authority before modifying it and keep only behavior that still matches the latest Windows contract. If it cannot be recovered, record the new Android target provenance and treat the work as a behavioral reimplementation.",
+      "status": "pending",
+      "dependencies": [
+        {
+          "taskId": "90e99029-e288-454b-b0d3-8a323d7b4981"
+        }
+      ],
+      "createdAt": "2026-12-01T16:06:51.859Z",
+      "updatedAt": "2026-12-01T16:06:51.859Z",
+      "relatedFiles": [
+        {
+          "path": "docs/windows-android-parity-authority.md",
+          "type": "REFERENCE",
+          "description": "Behavioral contract and acceptance authority"
+        },
+        {
+          "path": "shrimp-rules.md",
+          "type": "REFERENCE",
+          "description": "Execution and modification rules"
+        },
+        {
+          "path": "android/",
+          "type": "TO_MODIFY",
+          "description": "Future/recovered Android project root; exact path must be updated once provenance is established"
+        }
+      ],
+      "implementationGuide": "1. First prove the Android source provenance; do not invent or silently substitute unseen old code. 2. Map Android architecture/adapters for root/VPN/process/native/network boundaries against docs/windows-android-parity-authority.md. 3. Implement canonical SOCKS authority, owned port lifecycle, explicit live route identity, last-test/live-state separation, readiness+egress acceptance, route preservation/isolation, guaranteed cleanup, crash-safe ownership state, strict native/desync input validation and narrow TLS trust. 4. Implement canonical display/masking and durable lifecycle diagnostics. 5. Build/package native payloads for armeabi-v7a. 6. After each bounded batch dispatch only the smallest invalidated GitHub Actions gate; never run Gradle/compiler/tests on the Developer Runner.",
+      "verificationCriteria": "Pass when the Android codebase provenance is documented, applicable Windows contracts are implemented with Android-specific adapters, armeabi-v7a output is configured, hosted targeted tests cover changed contracts, and no executable build/test/package work was performed on the Developer Runner. Remaining platform/hardware limitations must be explicit rather than inferred green.",
+      "analysisResult": "Use the latest proven Windows behavior at 8187ad0 as the primary Android parity reference, with c051f48, R4 5f190c9 and upstream 2dust/v2rayN 7.25.6/1883178b as lower evidence layers. All executable build/test/package work must run in GitHub Actions; heavy work on the Developer Runner is forbidden. No Android source is currently available, so implementation must first recover or explicitly establish it. Without a physical phone, acceptance must split Android emulator integration/root-like behavior from explicit armeabi-v7a/native validation. Intermediate Actions artifacts must be short-lived/deleted after consumption while useful caches are preserved."
+    },
+    {
+      "id": "e1906f3e-9369-4593-8e7f-3c360ae15d29",
+      "name": "Phase 3 - Prove hosted Android acceptance and produce canonical APK",
+      "description": "Create/finalize the GitHub Actions validation and delivery path that replaces physical-phone testing as far as hosted CI can honestly prove. Run rooted/debuggable Android emulator integration, explicit ARMv7/native package validation, failure/cancellation recovery tests, and exact-SHA full verification. Build one canonical APK from the accepted SHA, retain that exact APK, and clean consumed intermediate Actions artifacts/runs so repository storage does not accumulate.",
+      "notes": "Hosted CI cannot prove every kernel/vendor quirk of the old physical ARMv7 handset. Record any residual hardware-specific limitation explicitly. Do not rebuild unchanged source after acceptance.",
+      "status": "pending",
+      "dependencies": [
+        {
+          "taskId": "30de6745-2cb6-4eeb-bd52-952df54b118b"
+        }
+      ],
+      "createdAt": "2026-12-01T16:06:51.859Z",
+      "updatedAt": "2026-12-01T16:06:51.859Z",
+      "relatedFiles": [
+        {
+          "path": ".github/workflows",
+          "type": "TO_MODIFY",
+          "description": "Hosted verification, emulator, ARMv7 package validation, canonical build and cleanup workflows"
+        },
+        {
+          "path": "docs/windows-android-parity-authority.md",
+          "type": "REFERENCE",
+          "description": "Final acceptance checklist"
+        },
+        {
+          "path": "android/",
+          "type": "REFERENCE",
+          "description": "Android source/package root once established"
+        }
+      ],
+      "implementationGuide": "1. Add/finish workflows for targeted unit/static checks, armeabi-v7a native/APK inspection, and accelerated non-Play debuggable/root-capable emulator integration. Verify root at runtime rather than assuming it. 2. Exercise app lifecycle, profile/display/masking, live-route transitions, process death, SOCKS readiness+egress, cancellation/failure cleanup, privileged state recovery and durable logs. 3. Exercise ARMv7 native components through meaningful ABI/package checks and ARM execution/translation/QEMU boundaries where applicable; do not claim x86 emulator coverage proves ARMv7. 4. Freeze the exact source SHA and run one full hosted matrix. 5. Build the canonical APK once from that verified SHA, verify its ABI/package bytes, and retain it for delivery. 6. Give intermediate artifacts retention-days: 1 and delete them after consumption with an always() cleanup path where needed; preserve useful caches.",
+      "verificationCriteria": "Pass only when the exact-SHA hosted verification matrix is green; emulator root capability is explicitly proven; ARMv7 APK/native checks are green; route/readiness/cleanup/recovery/presentation contracts are exercised; the canonical APK is built once from the verified SHA and identified by artifact/digest; consumed intermediate artifacts are removed or on one-day retention; caches are not indiscriminately purged; and any unprovable physical-device behavior is documented as a residual limitation.",
+      "analysisResult": "Use the latest proven Windows behavior at 8187ad0 as the primary Android parity reference, with c051f48, R4 5f190c9 and upstream 2dust/v2rayN 7.25.6/1883178b as lower evidence layers. All executable build/test/package work must run in GitHub Actions; heavy work on the Developer Runner is forbidden. No Android source is currently available, so implementation must first recover or explicitly establish it. Without a physical phone, acceptance must split Android emulator integration/root-like behavior from explicit armeabi-v7a/native validation. Intermediate Actions artifacts must be short-lived/deleted after consumption while useful caches are preserved."
+    }
+  ]
+}
