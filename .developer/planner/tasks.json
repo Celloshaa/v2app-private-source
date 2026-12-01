@@ -41,30 +41,40 @@
       "id": "30de6745-2cb6-4eeb-bd52-952df54b118b",
       "name": "Phase 2 - Establish Android source and implement Windows behavioral parity",
       "description": "Recover the prior Android source from a verifiable repository/artifact if it becomes available; otherwise establish a new Android target explicitly. Then implement the latest Windows behavioral contracts in Android without mechanically translating Windows APIs. Preserve route/strategy identity, Smart Test acceptance and isolation, Zapret/SlipNet-equivalent lifecycle semantics, root/VPN/network ownership, cleanup, security validation, canonical presentation, and armeabi-v7a packaging. Work in bounded implementation batches and use only GitHub Actions for executable verification.",
-      "notes": "If old Android source is recovered, compare it against the parity authority before modifying it and keep only behavior that still matches the latest Windows contract. If it cannot be recovered, record the new Android target provenance and treat the work as a behavioral reimplementation.",
-      "status": "pending",
+      "notes": "Android provenance is now resolved. The prior A6 source patch was not recoverable, but historical A6 behavior/artifact hashes were recovered. The active Android target is an evidence-based reconstruction on exact upstream v2rayNG 2.3.13 commit 01b4630fdd8ba8cebd8aad74683584823942871c, with pinned AndroidLibXrayLite, hev-socks5-tunnel, and SlipNet CLI dependencies documented in docs/android-source-provenance.md. Keep implementation narrow and preserve latest Windows behavioral invariants.",
+      "status": "in_progress",
       "dependencies": [
         {
           "taskId": "90e99029-e288-454b-b0d3-8a323d7b4981"
         }
       ],
       "createdAt": "2026-12-01T16:06:51.859Z",
-      "updatedAt": "2026-12-01T16:06:51.859Z",
+      "updatedAt": "2026-12-01T19:23:21.504Z",
       "relatedFiles": [
         {
           "path": "docs/windows-android-parity-authority.md",
           "type": "REFERENCE",
-          "description": "Behavioral contract and acceptance authority"
+          "description": "Latest Windows behavioral contract and acceptance authority"
+        },
+        {
+          "path": "docs/android-source-provenance.md",
+          "type": "REFERENCE",
+          "description": "Pinned Android host/dependency provenance and recovered A6 evidence"
         },
         {
           "path": "shrimp-rules.md",
           "type": "REFERENCE",
-          "description": "Execution and modification rules"
+          "description": "CI-only execution and project modification rules"
         },
         {
-          "path": "android/",
+          "path": "V2rayNG/",
           "type": "TO_MODIFY",
-          "description": "Future/recovered Android project root; exact path must be updated once provenance is established"
+          "description": "Pinned v2rayNG 2.3.13 Android host source and parity implementation"
+        },
+        {
+          "path": ".github/workflows/android-verify.yml",
+          "type": "TO_MODIFY",
+          "description": "GitHub Actions-only targeted Android verification and packaging gate"
         }
       ],
       "implementationGuide": "1. First prove the Android source provenance; do not invent or silently substitute unseen old code. 2. Map Android architecture/adapters for root/VPN/process/native/network boundaries against docs/windows-android-parity-authority.md. 3. Implement canonical SOCKS authority, owned port lifecycle, explicit live route identity, last-test/live-state separation, readiness+egress acceptance, route preservation/isolation, guaranteed cleanup, crash-safe ownership state, strict native/desync input validation and narrow TLS trust. 4. Implement canonical display/masking and durable lifecycle diagnostics. 5. Build/package native payloads for armeabi-v7a. 6. After each bounded batch dispatch only the smallest invalidated GitHub Actions gate; never run Gradle/compiler/tests on the Developer Runner.",

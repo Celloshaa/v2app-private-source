@@ -1,0 +1,168 @@
+name: Android targeted verify
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-targeted-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Android SlipNet contracts and APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout V2App source
+        uses: actions/checkout@v7
+
+      - name: Checkout pinned AndroidLibXrayLite
+        uses: actions/checkout@v7
+        with:
+          repository: 2dust/AndroidLibXrayLite
+          ref: 76a6e2172210613fcb4aa32b6de55bcd9452ce43
+          path: AndroidLibXrayLite
+          persist-credentials: false
+
+      - name: Checkout pinned hev-socks5-tunnel
+        uses: actions/checkout@v7
+        with:
+          repository: heiher/hev-socks5-tunnel
+          ref: 107a5083cb33d729a476c8282745dfc2f12e48e2
+          path: hev-socks5-tunnel
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Checkout pinned SlipNet CLI source
+        uses: actions/checkout@v7
+        with:
+          repository: anonvector/SlipNet
+          ref: 94b255f3bb376f4008988e582846d81f160d4ada
+          path: SlipNet
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          log-accepted-android-sdk-licenses: false
+          cmdline-tools-version: '14742923'
+          packages: 'platforms;android-37.0 build-tools;37.0.0 platform-tools'
+
+      - name: Install pinned NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --channel=0 --install "ndk;30.0.16248370"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+          sed -i '10i\
+          \
+              ndkVersion = "30.0.16248370"' V2rayNG/app/build.gradle.kts
+
+      - name: Restore libhevtun cache
+        id: libhevtun-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: libs
+          key: libhevtun-${{ runner.os }}-ndk30-107a5083-${{ hashFiles('compile-hevtun.sh') }}
+
+      - name: Build libhevtun
+        if: steps.libhevtun-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash compile-hevtun.sh
+
+      - name: Save libhevtun cache
+        if: steps.libhevtun-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: libs
+          key: libhevtun-${{ runner.os }}-ndk30-107a5083-${{ hashFiles('compile-hevtun.sh') }}
+
+      - name: Copy libhevtun into Android app
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp -r libs V2rayNG/app/
+
+      - name: Resolve pinned AndroidLibXrayLite release tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          pushd AndroidLibXrayLite
+          CURRENT_TAG="$(git describe --tags --abbrev=0)"
+          echo "CURRENT_TAG=$CURRENT_TAG" >> "$GITHUB_ENV"
+          popd
+
+      - name: Download libv2ray AAR
+        uses: robinraju/release-downloader@v1.13
+        with:
+          repository: 2dust/AndroidLibXrayLite
+          tag: ${{ env.CURRENT_TAG }}
+          fileName: libv2ray.aar
+          out-file-path: V2rayNG/app/libs/
+
+      - name: Setup Go for pinned SlipNet CLI
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: SlipNet/cli/go.mod
+          cache-dependency-path: SlipNet/cli/go.sum
+
+      - name: Build pinned SlipNet CLI payloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp SlipNet/app/src/main/res/raw/resolvers.txt SlipNet/cli/resolvers.txt
+          mkdir -p             V2rayNG/app/libs/arm64-v8a             V2rayNG/app/libs/armeabi-v7a             V2rayNG/app/libs/x86_64
+
+          pushd SlipNet/cli
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64             go build -trimpath -ldflags="-s -w -X main.version=v2.5.5"             -o "$GITHUB_WORKSPACE/V2rayNG/app/libs/arm64-v8a/libslipnet_exec.so" .
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7             go build -trimpath -ldflags="-s -w -X main.version=v2.5.5"             -o "$GITHUB_WORKSPACE/V2rayNG/app/libs/armeabi-v7a/libslipnet_exec.so" .
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64             go build -trimpath -ldflags="-s -w -X main.version=v2.5.5"             -o "$GITHUB_WORKSPACE/V2rayNG/app/libs/x86_64/libslipnet_exec.so" .
+          popd
+
+          file V2rayNG/app/libs/*/libslipnet_exec.so
+          sha256sum V2rayNG/app/libs/*/libslipnet_exec.so
+
+      - name: Setup Java
+        uses: actions/setup-java@v6.1.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Run focused SlipNet unit tests
+        working-directory: V2rayNG
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          chmod 755 gradlew
+          ./gradlew testFdroidReleaseUnitTest             --tests com.v2ray.ang.fmt.SlipNetFmtTest             --tests com.v2ray.ang.core.SlipNetRuntimeManagerTest
+
+      - name: Assemble unsigned fdroid release APKs
+        working-directory: V2rayNG
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew assembleFdroidRelease
+
+      - name: Verify ARMv7 and x86_64 SlipNet payload packaging
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARMV7_APK="$(find V2rayNG/app/build/outputs/apk -type f -name '*armeabi-v7a*.apk' | head -n 1)"
+          UNIVERSAL_APK="$(find V2rayNG/app/build/outputs/apk -type f -name '*universal*.apk' | head -n 1)"
+          test -n "$ARMV7_APK"
+          test -n "$UNIVERSAL_APK"
+
+          unzip -l "$ARMV7_APK" | grep -F 'lib/armeabi-v7a/libslipnet_exec.so'
+          unzip -l "$UNIVERSAL_APK" | grep -F 'lib/armeabi-v7a/libslipnet_exec.so'
+          unzip -l "$UNIVERSAL_APK" | grep -F 'lib/x86_64/libslipnet_exec.so'
+
+          sha256sum "$ARMV7_APK" "$UNIVERSAL_APK"
