@@ -45,11 +45,15 @@ jobs:
           path: SlipNet
           persist-credentials: false
 
-      - name: Initialize pinned SlipNet submodules
+      - name: Initialize pinned SlipNet CLI submodules
         shell: bash
         run: |
           set -euo pipefail
-          git -C SlipNet submodule update --init --recursive
+          git -C SlipNet submodule update --init -- \
+            dnstt \
+            noizdns \
+            vaydns \
+            vaydns-mobile
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
