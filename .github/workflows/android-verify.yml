@@ -43,8 +43,13 @@ jobs:
           repository: anonvector/SlipNet
           ref: 94b255f3bb376f4008988e582846d81f160d4ada
           path: SlipNet
-          submodules: recursive
           persist-credentials: false
+
+      - name: Initialize pinned SlipNet submodules
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C SlipNet submodule update --init --recursive
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
