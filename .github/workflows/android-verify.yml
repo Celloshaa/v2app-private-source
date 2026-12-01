@@ -26,6 +26,7 @@ jobs:
           repository: 2dust/AndroidLibXrayLite
           ref: 76a6e2172210613fcb4aa32b6de55bcd9452ce43
           path: AndroidLibXrayLite
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Checkout pinned hev-socks5-tunnel
