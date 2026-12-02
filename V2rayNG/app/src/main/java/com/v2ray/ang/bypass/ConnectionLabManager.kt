@@ -54,10 +54,33 @@ object ConnectionLabManager {
 
                 compatible.isSlipNetNative -> {
                     val live = ConnectionRouteState.currentRoute()
-                    if (SlipNetRuntimeManager.isRunning()) {
-                        if (live?.nodeId != nodeId || !live.requiresSlipNet) {
-                            return@withContext limitation(nodeId, strategyId, startedAt, "SlipNet runtime is owned by another live route.")
+                    val bridgeReady = SlipNetRuntimeManager.isBridgeReady()
+
+                    if (live?.requiresSlipNet == true) {
+                        if (live.nodeId != nodeId) {
+                            return@withContext limitation(
+                                nodeId,
+                                strategyId,
+                                startedAt,
+                                "SlipNet runtime is owned by another live route.",
+                            )
                         }
+                        if (!bridgeReady) {
+                            return@withContext failure(
+                                nodeId,
+                                strategyId,
+                                startedAt,
+                                "slipnet_bridge",
+                                "The live SlipNet route does not expose a ready SOCKS bridge.",
+                            )
+                        }
+                    } else if (bridgeReady) {
+                        return@withContext limitation(
+                            nodeId,
+                            strategyId,
+                            startedAt,
+                            "SlipNet bridge is already owned outside this Smart Test.",
+                        )
                     } else {
                         val start = SlipNetRuntimeManager.start(context, node)
                         if (!start.success) {
@@ -69,9 +92,6 @@ object ConnectionLabManager {
                 }
 
                 compatible.zapretProfile != null -> {
-                    if (Zapret2RuntimeManager.isRunning()) {
-                        return@withContext limitation(nodeId, strategyId, startedAt, "Zapret2 runtime is already owned by a live/test route.")
-                    }
                     relay = runCatching { Zapret2FlowRelay.reserve(node) }.getOrElse {
                         return@withContext failure(nodeId, strategyId, startedAt, "relay_reserve", it.message ?: it.javaClass.simpleName)
                     }

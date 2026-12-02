@@ -578,5 +578,6 @@
     <string name="connection_lab_fail">FAIL</string>
     <string name="connection_lab_isolation">Isolation limitation</string>
     <string name="connection_lab_cancelled">Cancelled</string>
+    <string name="connection_lab_live_strategy">Connected · %1$s</string>
 
 </resources>

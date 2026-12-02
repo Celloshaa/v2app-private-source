@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.bypass.ConnectionRouteState
 import com.v2ray.ang.R
 import com.v2ray.ang.dto.ConnectionTestResult
 import com.v2ray.ang.dto.GroupMapItem
@@ -831,7 +832,8 @@ class MainViewModel(
             it.copy(
                 isTesting = testRequests.isTesting,
                 status = if (testRequests.isTesting) MainStatus.Testing
-                else if (it.isRunning) MainStatus.Connected else MainStatus.Disconnected
+                else if (it.isRunning && it.activeRoute != null) MainStatus.Connected
+                else MainStatus.Disconnected,
             )
         }
     }
@@ -932,12 +934,20 @@ class MainViewModel(
     // ---------- Running state ----------
     private fun updateRunningState(running: Boolean, clearTestingText: Boolean = true) {
         if (!running || clearTestingText) testRequests.invalidateCurrent()
+        if (!running) ConnectionRouteState.clearLive()
+        val activeRoute = if (running) ConnectionRouteState.currentRoute() else null
         _uiState.update { state ->
             state.copy(
+                activeRoute = activeRoute,
                 isRunning = running,
                 isTesting = testRequests.isTesting,
-                status = if (!clearTestingText && state.isRunning == running) state.status
-                else if (running) MainStatus.Connected else MainStatus.Disconnected
+                status = if (!clearTestingText && state.isRunning == running && state.activeRoute == activeRoute) {
+                    state.status
+                } else if (running && activeRoute != null) {
+                    MainStatus.Connected
+                } else {
+                    MainStatus.Disconnected
+                },
             )
         }
     }

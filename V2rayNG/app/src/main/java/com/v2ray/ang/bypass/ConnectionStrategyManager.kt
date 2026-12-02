@@ -74,6 +74,13 @@ object ConnectionStrategyManager {
 
     fun isZapretStrategy(strategyId: String): Boolean = Zapret2ProfileManager.isBuiltIn(strategyId)
 
+    fun displayName(strategyId: String): String =
+        when {
+            strategyId == SLIPNET_NATIVE_ID -> "SlipNet · Native"
+            isDirectStrategy(strategyId) -> directStrategyName(strategyId)
+            else -> Zapret2ProfileManager.find(strategyId)?.name ?: strategyId
+        }
+
     fun isDirectStrategy(strategyId: String): Boolean =
         strategyId == DIRECT_IPV4_NORMAL_ID ||
             strategyId == DIRECT_IPV6_NORMAL_ID ||

@@ -84,7 +84,8 @@ object MessageHelper {
             intent.putExtra("content", message)
             requestId?.let { intent.putExtra(EXTRA_REQUEST_ID, it) }
             when (message.key) {
-                AppConfig.MSG_MEASURE_CONFIG_START -> {
+                AppConfig.MSG_MEASURE_CONFIG_START,
+                AppConfig.MSG_CONNECTION_LAB_START -> {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                         ContextCompat.startForegroundService(ctx, intent)
                     } else {
@@ -93,8 +94,13 @@ object MessageHelper {
                 }
 
                 AppConfig.MSG_MEASURE_CONFIG_CANCEL -> {
-                    // Do not wake up service just to cancel; stop only if it is already running.
+                    // Legacy batch cancel intentionally stops the whole test service.
                     ctx.stopService(intent)
+                }
+
+                AppConfig.MSG_CONNECTION_LAB_CANCEL -> {
+                    // Request-scoped cancellation is handled inside the existing service.
+                    ctx.startService(intent)
                 }
 
                 else -> {
@@ -103,8 +109,11 @@ object MessageHelper {
             }
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to send message to test service", e)
-            if (message.key == AppConfig.MSG_MEASURE_CONFIG_START) {
-                sendMsg2UI(ctx, AppConfig.MSG_MEASURE_CONFIG_CANCEL, "", requestId)
+            when (message.key) {
+                AppConfig.MSG_MEASURE_CONFIG_START ->
+                    sendMsg2UI(ctx, AppConfig.MSG_MEASURE_CONFIG_CANCEL, "", requestId)
+                AppConfig.MSG_CONNECTION_LAB_START ->
+                    sendMsg2UI(ctx, AppConfig.MSG_CONNECTION_LAB_CANCEL, "", requestId)
             }
         }
     }

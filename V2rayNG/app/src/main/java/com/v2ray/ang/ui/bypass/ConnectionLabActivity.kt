@@ -1,6 +1,10 @@
 package com.v2ray.ang.ui.bypass
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.os.Bundle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -14,30 +18,89 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
-import com.v2ray.ang.bypass.ConnectionLabManager
 import com.v2ray.ang.bypass.ConnectionLabResult
 import com.v2ray.ang.bypass.ConnectionStrategyManager
 import com.v2ray.ang.bypass.ConnectionTestStatus
+import com.v2ray.ang.dto.TestServiceMessage
+import com.v2ray.ang.extension.serializable
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.helper.MessageHelper
 import com.v2ray.ang.ui.base.HelperBaseComponentActivity
-import kotlinx.coroutines.launch
+import com.v2ray.ang.util.Utils
+import java.util.UUID
 
 class ConnectionLabActivity : HelperBaseComponentActivity() {
+    private val resultState = mutableStateOf<ConnectionLabResult?>(null)
+    private val testingState = mutableStateOf(false)
+
+    @Volatile
+    private var activeRequestId: String? = null
+
+    private val serviceReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val requestId = intent?.getStringExtra(MessageHelper.EXTRA_REQUEST_ID) ?: return
+            if (requestId != activeRequestId) return
+
+            when (intent.getIntExtra("key", 0)) {
+                AppConfig.MSG_CONNECTION_LAB_RESULT -> {
+                    resultState.value = intent.serializable<ConnectionLabResult>("content")
+                    testingState.value = false
+                    activeRequestId = null
+                }
+
+                AppConfig.MSG_CONNECTION_LAB_CANCEL -> {
+                    resultState.value = ConnectionLabResult(
+                        nodeId = this@ConnectionLabActivity.intent.getStringExtra(EXTRA_GUID).orEmpty(),
+                        strategyId = "",
+                        status = ConnectionTestStatus.CANCELLED,
+                        stage = "cancelled",
+                        reason = "Connection Lab request could not continue.",
+                    )
+                    testingState.value = false
+                    activeRequestId = null
+                }
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        ContextCompat.registerReceiver(
+            this,
+            serviceReceiver,
+            IntentFilter(AppConfig.BROADCAST_ACTION_ACTIVITY),
+            Utils.receiverFlags(),
+        )
+    }
+
+    override fun onDestroy() {
+        activeRequestId?.let { requestId ->
+            MessageHelper.sendMsg2TestService(
+                this,
+                TestServiceMessage(AppConfig.MSG_CONNECTION_LAB_CANCEL),
+                requestId,
+            )
+        }
+        activeRequestId = null
+        runCatching { unregisterReceiver(serviceReceiver) }
+        super.onDestroy()
+    }
+
     @Composable
     override fun ScreenContent() {
         val guid = remember { intent.getStringExtra(EXTRA_GUID).orEmpty() }
         val profile = remember(guid) { MmkvManager.decodeServerConfig(guid) }
-        val scope = rememberCoroutineScope()
-        var result by remember { mutableStateOf<ConnectionLabResult?>(null) }
-        var testing by remember { mutableStateOf(false) }
+        val result = resultState.value
+        val testing = testingState.value
 
         if (profile == null) {
             Column(Modifier.padding(16.dp)) {
@@ -75,7 +138,7 @@ class ConnectionLabActivity : HelperBaseComponentActivity() {
                     onClick = {
                         if (ConnectionStrategyManager.setPreferredStrategyId(guid, profile, strategy.id)) {
                             selectedId = ConnectionStrategyManager.getPreferredStrategyId(guid, profile)
-                            result = null
+                            resultState.value = null
                         }
                     },
                 ) {
@@ -88,15 +151,19 @@ class ConnectionLabActivity : HelperBaseComponentActivity() {
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !testing && selectedId.isNotBlank(),
                 onClick = {
-                    testing = true
-                    result = null
-                    scope.launch {
-                        try {
-                            result = ConnectionLabManager.test(this@ConnectionLabActivity, guid, selectedId)
-                        } finally {
-                            testing = false
-                        }
-                    }
+                    val requestId = UUID.randomUUID().toString()
+                    activeRequestId = requestId
+                    testingState.value = true
+                    resultState.value = null
+                    MessageHelper.sendMsg2TestService(
+                        this@ConnectionLabActivity,
+                        TestServiceMessage(
+                            key = AppConfig.MSG_CONNECTION_LAB_START,
+                            serverGuids = listOf(guid),
+                            strategyId = selectedId,
+                        ),
+                        requestId,
+                    )
                 },
             ) {
                 Text(if (testing) getString(R.string.connection_lab_testing) else getString(R.string.connection_lab_smart_test))
@@ -127,7 +194,7 @@ class ConnectionLabActivity : HelperBaseComponentActivity() {
     companion object {
         const val EXTRA_GUID = "connection_lab_guid"
 
-        fun intent(context: android.content.Context, guid: String): Intent =
+        fun intent(context: Context, guid: String): Intent =
             Intent(context, ConnectionLabActivity::class.java).putExtra(EXTRA_GUID, guid)
     }
 }

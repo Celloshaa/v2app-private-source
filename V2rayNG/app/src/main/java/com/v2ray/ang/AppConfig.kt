@@ -198,6 +198,9 @@ object AppConfig {
     const val MSG_MEASURE_CONFIG_SUCCESS = 72
     const val MSG_MEASURE_CONFIG_NOTIFY = 73
     const val MSG_MEASURE_CONFIG_FINISH = 74
+    const val MSG_CONNECTION_LAB_START = 75
+    const val MSG_CONNECTION_LAB_CANCEL = 76
+    const val MSG_CONNECTION_LAB_RESULT = 77
 
     const val MSG_SUB_UPDATE_START = 8
     const val MSG_SUB_UPDATE_CANCEL = 81

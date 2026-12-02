@@ -8,6 +8,10 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
+import com.v2ray.ang.bypass.ConnectionLabManager
+import com.v2ray.ang.bypass.ConnectionLabResult
+import com.v2ray.ang.bypass.ConnectionRouteState
+import com.v2ray.ang.bypass.ConnectionTestStatus
 import com.v2ray.ang.core.CoreNativeManager
 import com.v2ray.ang.dto.RealPingEvent
 import com.v2ray.ang.dto.RealPingResult
@@ -20,6 +24,13 @@ import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.helper.MessageHelper
 import com.v2ray.ang.helper.NotificationHelper
 import com.v2ray.ang.util.LogUtil
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 
 class CoreTestService : Service() {
@@ -30,6 +41,7 @@ class CoreTestService : Service() {
 
     // manage active batch workers so each batch is independent and cancellable
     private val activeWorkers = ConcurrentHashMap<RealPingWorkerService, String>()
+    private val activeConnectionLabJobs = ConcurrentHashMap<String, Job>()
     private val cancelAction by lazy {
         val intent = Intent(this, CoreTestService::class.java).putExtra(
             "content",
@@ -69,8 +81,12 @@ class CoreTestService : Service() {
      * Cleans up resources when the service is destroyed.
      */
     override fun onDestroy() {
-        LogUtil.i(AppConfig.TAG, "CoreTestService is being destroyed, cancelling ${activeWorkers.size} active workers")
+        LogUtil.i(
+            AppConfig.TAG,
+            "CoreTestService is being destroyed, cancelling ${activeWorkers.size} workers and ${activeConnectionLabJobs.size} Connection Lab jobs",
+        )
         cancelWorkers()
+        cancelConnectionLabJobs()
         NotificationHelper.stopForeground(this)
         super.onDestroy()
     }
@@ -96,13 +112,15 @@ class CoreTestService : Service() {
             return START_NOT_STICKY
         }
 
+        val requestId = intent.getStringExtra(MessageHelper.EXTRA_REQUEST_ID).orEmpty()
         when (message.key) {
-            AppConfig.MSG_MEASURE_CONFIG_START -> handleMeasureStart(
-                message, startId, intent.getStringExtra(MessageHelper.EXTRA_REQUEST_ID).orEmpty()
-            )
+            AppConfig.MSG_MEASURE_CONFIG_START -> handleMeasureStart(message, startId, requestId)
             AppConfig.MSG_MEASURE_CONFIG_CANCEL -> handleMeasureCancel()
+            AppConfig.MSG_CONNECTION_LAB_START -> handleConnectionLabStart(message, startId, requestId)
+            AppConfig.MSG_CONNECTION_LAB_CANCEL -> handleConnectionLabCancel(requestId)
             else -> {
-                NotificationHelper.stopForeground(this); stopSelf(startId)
+                NotificationHelper.stopForeground(this)
+                stopSelf(startId)
             }
         }
         return START_NOT_STICKY
@@ -173,19 +191,113 @@ class CoreTestService : Service() {
 
                 MessageHelper.sendMsg2UI(this, AppConfig.MSG_MEASURE_CONFIG_FINISH, event.status, requestId)
                 onWorkerDone()
-                if (activeWorkers.isEmpty()) {
-                    NotificationHelper.stopForeground(this)
-                    stopSelf()
-                }
+                stopIfIdle()
             }
         }
     }
 
     private fun handleMeasureCancel() {
-        LogUtil.i(AppConfig.TAG, "CoreTestService received cancel message, cancelling ${activeWorkers.size} active workers")
+        LogUtil.i(
+            AppConfig.TAG,
+            "CoreTestService received cancel message, cancelling ${activeWorkers.size} workers and ${activeConnectionLabJobs.size} Connection Lab jobs",
+        )
         cancelWorkers()
+        cancelConnectionLabJobs()
         NotificationHelper.stopForeground(this)
         stopSelf()
+    }
+
+    private fun handleConnectionLabStart(message: TestServiceMessage, startId: Int, requestId: String) {
+        val nodeId = message.serverGuids.singleOrNull().orEmpty()
+        val strategyId = message.strategyId
+        if (requestId.isBlank() || nodeId.isBlank() || strategyId.isBlank()) {
+            val result = ConnectionLabResult(
+                nodeId = nodeId,
+                strategyId = strategyId,
+                status = ConnectionTestStatus.FAIL,
+                stage = "prepare",
+                reason = "Connection Lab request is invalid.",
+            )
+            ConnectionRouteState.recordTest(result)
+            MessageHelper.sendMsg2UI(this, AppConfig.MSG_CONNECTION_LAB_RESULT, result, requestId)
+            stopIfIdle(startId)
+            return
+        }
+
+        activeConnectionLabJobs.remove(requestId)?.cancel()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        lateinit var job: Job
+        job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val result = ConnectionLabManager.test(this@CoreTestService, nodeId, strategyId)
+                MessageHelper.sendMsg2UI(
+                    this@CoreTestService,
+                    AppConfig.MSG_CONNECTION_LAB_RESULT,
+                    result,
+                    requestId,
+                )
+            } catch (_: CancellationException) {
+                val result = ConnectionLabResult(
+                    nodeId = nodeId,
+                    strategyId = strategyId,
+                    status = ConnectionTestStatus.CANCELLED,
+                    stage = "cancelled",
+                    reason = "Smart Test was cancelled.",
+                )
+                ConnectionRouteState.recordTest(result)
+                MessageHelper.sendMsg2UI(
+                    this@CoreTestService,
+                    AppConfig.MSG_CONNECTION_LAB_RESULT,
+                    result,
+                    requestId,
+                )
+            } catch (e: Exception) {
+                val result = ConnectionLabResult(
+                    nodeId = nodeId,
+                    strategyId = strategyId,
+                    status = ConnectionTestStatus.FAIL,
+                    stage = "exception",
+                    reason = e.message ?: e.javaClass.simpleName,
+                )
+                ConnectionRouteState.recordTest(result)
+                MessageHelper.sendMsg2UI(
+                    this@CoreTestService,
+                    AppConfig.MSG_CONNECTION_LAB_RESULT,
+                    result,
+                    requestId,
+                )
+            } finally {
+                activeConnectionLabJobs.remove(requestId, job)
+                stopIfIdle()
+            }
+        }
+        activeConnectionLabJobs[requestId] = job
+        job.start()
+    }
+
+    private fun handleConnectionLabCancel(requestId: String) {
+        if (requestId.isNotBlank()) {
+            activeConnectionLabJobs.remove(requestId)?.cancel()
+        }
+        stopIfIdle()
+    }
+
+    private fun cancelConnectionLabJobs() {
+        activeConnectionLabJobs.entries.toList().forEach { (requestId, job) ->
+            if (activeConnectionLabJobs.remove(requestId, job)) {
+                job.cancel()
+            }
+        }
+    }
+
+    private fun stopIfIdle(startId: Int? = null) {
+        if (activeWorkers.isNotEmpty() || activeConnectionLabJobs.isNotEmpty()) return
+        NotificationHelper.stopForeground(this)
+        if (startId != null) {
+            stopSelf(startId)
+        } else {
+            stopSelf()
+        }
     }
 
     private fun cancelWorkers() {

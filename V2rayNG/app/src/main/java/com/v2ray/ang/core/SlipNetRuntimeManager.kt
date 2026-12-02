@@ -201,32 +201,39 @@ object SlipNetRuntimeManager {
     private fun binaryFile(context: Context): File =
         File(context.applicationInfo.nativeLibraryDir, BINARY_NAME)
 
+    fun isBridgeReady(timeoutMs: Long = 700L): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs.coerceAtLeast(1L)
+        do {
+            if (probeSocksReady()) return true
+            if (System.currentTimeMillis() < deadline) Thread.sleep(100)
+        } while (System.currentTimeMillis() < deadline)
+        return false
+    }
+
     private fun waitForSocksReady(started: Process, timeoutMs: Long): Boolean {
         LogUtil.i(AppConfig.TAG, "SlipNet stage=waiting_socks")
         val deadline = System.currentTimeMillis() + timeoutMs
-        val port = AppConfig.PORT_SLIPNET.toInt()
 
         while (System.currentTimeMillis() < deadline) {
             if (!isAlive(started)) return false
-
-            val ready = runCatching {
-                Socket().use { socket ->
-                    socket.soTimeout = 500
-                    socket.connect(InetSocketAddress(AppConfig.LOOPBACK, port), 500)
-                    socket.getOutputStream().write(byteArrayOf(0x05, 0x01, 0x00))
-                    socket.getOutputStream().flush()
-
-                    val reply = ByteArray(2)
-                    val read = socket.getInputStream().read(reply)
-                    read == 2 && reply[0] == 0x05.toByte() && reply[1] == 0x00.toByte()
-                }
-            }.getOrDefault(false)
-
-            if (ready && isAlive(started)) return true
+            if (probeSocksReady() && isAlive(started)) return true
             Thread.sleep(100)
         }
         return false
     }
+
+    private fun probeSocksReady(): Boolean = runCatching {
+        Socket().use { socket ->
+            socket.soTimeout = 500
+            socket.connect(InetSocketAddress(AppConfig.LOOPBACK, AppConfig.PORT_SLIPNET.toInt()), 500)
+            socket.getOutputStream().write(byteArrayOf(0x05, 0x01, 0x00))
+            socket.getOutputStream().flush()
+
+            val reply = ByteArray(2)
+            val read = socket.getInputStream().read(reply)
+            read == 2 && reply[0] == 0x05.toByte() && reply[1] == 0x00.toByte()
+        }
+    }.getOrDefault(false)
 
     private fun collectOutput(started: Process) {
         Thread {

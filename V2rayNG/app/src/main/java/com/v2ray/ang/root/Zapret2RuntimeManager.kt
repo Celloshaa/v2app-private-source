@@ -101,7 +101,13 @@ object Zapret2RuntimeManager {
         if (replaceExisting) {
             stop(context)
         } else {
-            cleanupPersistedState(context, binary.absolutePath)
+            val persisted = readState(context)
+            if (persisted != null && isPersistedOwnerAlive(context, persisted)) {
+                return StartResult(false, "Zapret2 is already owned by another live/test session.")
+            }
+            if (persisted != null) {
+                cleanupPersistedState(context, binary.absolutePath)
+            }
         }
 
         val generation = monitorGeneration.incrementAndGet()
@@ -319,6 +325,23 @@ object Zapret2RuntimeManager {
             appendLine("i=0; while [ \$i -lt 10 ] && kill -0 \"\$PID\" 2>/dev/null; do sleep 0.1; i=\$((i+1)); done")
             appendLine("[ \"\$ACTUAL\" = \"\$BIN\" ] && kill -9 \"\$PID\" 2>/dev/null || true")
         }
+    }
+
+    private fun isPersistedOwnerAlive(context: Context, persisted: Properties): Boolean {
+        val pid = persisted.getProperty("pid")?.toIntOrNull() ?: return false
+        val binaryPath = persisted.getProperty("binaryPath")?.takeIf { it.isNotBlank() } ?: return false
+        val probe = RootShell.runScript(
+            context,
+            "zapret2_owner_probe.sh",
+            buildString {
+                appendLine("set +e")
+                appendLine("PID=$pid")
+                appendLine("BIN=${shellQuote(binaryPath)}")
+                appendLine("ACTUAL=\$(readlink /proc/\$PID/exe 2>/dev/null)")
+                appendLine("if [ \"\$ACTUAL\" = \"\$BIN\" ] && kill -0 \"\$PID\" 2>/dev/null; then echo V2APP_OWNER_ALIVE=1; fi")
+            },
+        )
+        return probe.output.lineSequence().any { it.trim() == "V2APP_OWNER_ALIVE=1" }
     }
 
     private fun cleanupPersistedState(context: Context, binaryPath: String) {

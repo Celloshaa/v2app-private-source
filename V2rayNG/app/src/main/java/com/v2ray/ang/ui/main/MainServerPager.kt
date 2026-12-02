@@ -54,6 +54,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.R
+import com.v2ray.ang.bypass.ConnectionStrategyManager
+import com.v2ray.ang.bypass.RuntimeRoute
 import com.v2ray.ang.dto.LocateTarget
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.dto.entities.SubscriptionUsageInfo
@@ -75,6 +77,7 @@ fun GroupPagerPage(
     mainViewModel: MainViewModel,
     selectedGuid: String?,
     locateTarget: LocateTarget?,
+    activeRoute: RuntimeRoute?,
     doubleColumnDisplay: Boolean,
     searchQuery: String,
     lazyListStates: MutableMap<String, LazyListState>,
@@ -128,6 +131,7 @@ fun GroupPagerPage(
         ServerListPage(
             rows = groupState.rows,
             selectedGuid = selectedGuid,
+            activeRoute = activeRoute,
             locateTarget = locateTarget?.takeIf { it.groupId == groupId },
             canReorder = canReorder,
             doubleColumnDisplay = doubleColumnDisplay,
@@ -168,6 +172,7 @@ private fun ServerListPage(
     rows: List<ServerRowUiModel>,
     selectedGuid: String?,
     locateTarget: LocateTarget?,
+    activeRoute: RuntimeRoute?,
     canReorder: Boolean,
     doubleColumnDisplay: Boolean,
     groupId: String,
@@ -203,6 +208,7 @@ private fun ServerListPage(
                     ServerItemColumn(
                         row = row,
                         isSelected = row.guid == selectedGuid,
+                        activeStrategyId = activeRoute?.takeIf { it.nodeId == row.guid }?.strategyId,
                         doubleColumnDisplay = true,
                         actions = actions
                     )
@@ -254,6 +260,7 @@ private fun ServerListPage(
                             ServerItemRow(
                                 row = row,
                                 isSelected = row.guid == selectedGuid,
+                                activeStrategyId = activeRoute?.takeIf { it.nodeId == row.guid }?.strategyId,
                                 actions = actions
                             )
                         }
@@ -263,6 +270,7 @@ private fun ServerListPage(
                     ServerItemRow(
                         row = row,
                         isSelected = row.guid == selectedGuid,
+                        activeStrategyId = activeRoute?.takeIf { it.nodeId == row.guid }?.strategyId,
                         actions = actions
                     )
                     ItemDivider()
@@ -308,11 +316,13 @@ private fun LocateTargetEffect(
 private fun ServerItemRow(
     row: ServerRowUiModel,
     isSelected: Boolean,
+    activeStrategyId: String?,
     actions: ServerRowActions
 ) {
     ServerListItem(
         row = row,
         isSelected = isSelected,
+        activeStrategyId = activeStrategyId,
         doubleColumnDisplay = false,
         actions = actions
     )
@@ -322,6 +332,7 @@ private fun ServerItemRow(
 private fun ServerItemColumn(
     row: ServerRowUiModel,
     isSelected: Boolean,
+    activeStrategyId: String?,
     doubleColumnDisplay: Boolean,
     actions: ServerRowActions
 ) {
@@ -329,6 +340,7 @@ private fun ServerItemColumn(
         ServerListItem(
             row = row,
             isSelected = isSelected,
+            activeStrategyId = activeStrategyId,
             doubleColumnDisplay = doubleColumnDisplay,
             actions = actions
         )
@@ -340,6 +352,7 @@ private fun ServerItemColumn(
 private fun ServerListItem(
     row: ServerRowUiModel,
     isSelected: Boolean,
+    activeStrategyId: String?,
     doubleColumnDisplay: Boolean,
     actions: ServerRowActions
 ) {
@@ -353,13 +366,20 @@ private fun ServerListItem(
     } else {
         null
     }
+    val liveStateDescription = activeStrategyId?.let {
+        stringResource(R.string.connection_lab_live_strategy, ConnectionStrategyManager.displayName(it))
+    }
+    val combinedStateDescription = listOfNotNull(
+        selectedStateDescription,
+        liveStateDescription,
+    ).joinToString(". ")
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
             .semantics {
-                if (selectedStateDescription != null) {
-                    stateDescription = selectedStateDescription
+                if (combinedStateDescription.isNotBlank()) {
+                    stateDescription = combinedStateDescription
                 }
             }
             .clickable { actions.select(row.guid) }
@@ -441,6 +461,16 @@ private fun ServerListItem(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (liveStateDescription != null) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = liveStateDescription,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Spacer(modifier = Modifier.height(6.dp))
