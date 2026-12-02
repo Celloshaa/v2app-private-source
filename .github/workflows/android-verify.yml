@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Android SlipNet contracts and APK
+    name: Android Windows-v2 parity contracts and APK
     runs-on: ubuntu-24.04
     timeout-minutes: 60
 
@@ -46,6 +46,14 @@ jobs:
           path: SlipNet
           persist-credentials: false
 
+      - name: Checkout pinned Zapret2 source
+        uses: actions/checkout@v7
+        with:
+          repository: bol-van/zapret2
+          ref: 221d7dff24bfec0cd5ac0a5070b8acef2008af3d
+          path: zapret2
+          persist-credentials: false
+
       - name: Initialize pinned SlipNet CLI submodules
         shell: bash
         run: |
@@ -72,6 +80,133 @@ jobs:
           sed -i '10i\
           \
               ndkVersion = "30.0.16248370"' V2rayNG/app/build.gradle.kts
+
+      - name: Restore pinned Zapret2 Android payload cache
+        id: zapret2-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            V2rayNG/app/libs/arm64-v8a/libzapret2_nfqws.so
+            V2rayNG/app/libs/armeabi-v7a/libzapret2_nfqws.so
+            V2rayNG/app/libs/x86_64/libzapret2_nfqws.so
+          key: zapret2-android-${{ runner.os }}-ndk30-221d7dff-v1
+
+      - name: Build pinned Zapret2 Android nfqws2 payloads
+        if: steps.zapret2-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo dpkg --add-architecture i386
+          sudo apt-get update -qq
+          sudo apt-get install -y gcc-multilib
+          mkdir -p \
+            V2rayNG/app/libs/arm64-v8a \
+            V2rayNG/app/libs/armeabi-v7a \
+            V2rayNG/app/libs/x86_64
+
+          build_zapret2() {
+            ABI="$1"
+            TARGET="$2"
+            CPU="$3"
+            HOSTCC="$4"
+            PAGESIZE="$5"
+            API=21
+            WORK="$RUNNER_TEMP/zapret2-$ABI"
+            DEPS_DIR="$WORK/deps"
+            rm -rf "$WORK"
+            mkdir -p "$WORK" "$DEPS_DIR"
+            pushd "$WORK"
+
+            TOOLCHAIN="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
+            export CC="$TOOLCHAIN/bin/clang --target=$TARGET$API"
+            export AR="$TOOLCHAIN/bin/llvm-ar"
+            export AS="$CC"
+            export LD="$TOOLCHAIN/bin/ld"
+            export RANLIB="$TOOLCHAIN/bin/llvm-ranlib"
+            export STRIP="$TOOLCHAIN/bin/llvm-strip"
+            export PKG_CONFIG_PATH="$DEPS_DIR/lib/pkgconfig"
+
+            MINSIZE='-Oz -flto=auto -ffunction-sections -fdata-sections'
+            LDMINSIZE='-Wl,--gc-sections -flto=auto'
+            SYSMALLOC='-DLUAJIT_USE_SYSMALLOC'
+            if [ "$ABI" = 'arm64-v8a' ]; then
+              SYSMALLOC=''
+            fi
+
+            wget -qO- https://github.com/openresty/luajit2/archive/refs/tags/v2.1-20250826.tar.gz | tar -xz
+            (
+              cd luajit2-*
+              make BUILDMODE=static \
+                XCFLAGS="$SYSMALLOC -DLUAJIT_DISABLE_FFI" \
+                HOST_CC="$HOSTCC" \
+                CROSS= \
+                CC="$CC" \
+                TARGET_AR="$AR rcus" \
+                TARGET_STRIP="$STRIP" \
+                TARGET_CFLAGS="$CPU $MINSIZE" \
+                TARGET_LDFLAGS="$LDMINSIZE" \
+                -j"$(nproc)"
+              make install PREFIX= DESTDIR="$DEPS_DIR"
+            )
+            LCFLAGS="-I$DEPS_DIR/include/luajit-2.1"
+            LLIB="-L$DEPS_DIR/lib -lluajit-5.1"
+
+            wget -qO- https://www.netfilter.org/pub/libnfnetlink/libnfnetlink-1.0.2.tar.bz2 | tar -xj
+            wget -qO- https://www.netfilter.org/pub/libmnl/libmnl-1.0.5.tar.bz2 | tar -xj
+            wget -qO- https://www.netfilter.org/pub/libnetfilter_queue/libnetfilter_queue-1.0.5.tar.bz2 | tar -xj
+            patch -p1 -d libnetfilter_queue-* -i "$GITHUB_WORKSPACE/zapret2/.github/workflows/libnetfilter_queue-android.patch"
+
+            for dep in libmnl libnfnetlink libnetfilter_queue; do
+              (
+                cd "$dep"-*
+                CFLAGS="$CPU $MINSIZE -Wno-implicit-function-declaration" \
+                LDFLAGS="$LDMINSIZE" \
+                  ./configure --prefix= --host="$TARGET" --enable-static --disable-shared --disable-dependency-tracking
+                make install -j"$(nproc)" DESTDIR="$DEPS_DIR"
+              )
+              sed -i "s|^prefix=.*|prefix=$DEPS_DIR|g" "$DEPS_DIR/lib/pkgconfig/$dep.pc"
+            done
+
+            make -C "$GITHUB_WORKSPACE/zapret2" clean >/dev/null 2>&1 || true
+            CFLAGS="-DZAPRET_GH_VER=v1.0.6 -DZAPRET_GH_HASH=221d7dff24bfec0cd5ac0a5070b8acef2008af3d -I$DEPS_DIR/include $CPU" \
+            LDFLAGS="-L$DEPS_DIR/lib $PAGESIZE" \
+              make -C "$GITHUB_WORKSPACE/zapret2" \
+                LUA_JIT=1 \
+                LUA_CFLAGS="$LCFLAGS" \
+                LUA_LIB="$LLIB" \
+                -j"$(nproc)" android
+
+            test -x "$GITHUB_WORKSPACE/zapret2/binaries/my/nfqws2"
+            cp "$GITHUB_WORKSPACE/zapret2/binaries/my/nfqws2" \
+              "$GITHUB_WORKSPACE/V2rayNG/app/libs/$ABI/libzapret2_nfqws.so"
+            popd
+          }
+
+          build_zapret2 armeabi-v7a armv7a-linux-androideabi -mthumb 'cc -m32' ''
+          build_zapret2 arm64-v8a aarch64-linux-android '' cc '-Wl,-z,max-page-size=16384'
+          build_zapret2 x86_64 x86_64-linux-android '' cc ''
+
+          file V2rayNG/app/libs/*/libzapret2_nfqws.so
+          sha256sum V2rayNG/app/libs/*/libzapret2_nfqws.so
+
+      - name: Save pinned Zapret2 Android payload cache
+        if: steps.zapret2-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            V2rayNG/app/libs/arm64-v8a/libzapret2_nfqws.so
+            V2rayNG/app/libs/armeabi-v7a/libzapret2_nfqws.so
+            V2rayNG/app/libs/x86_64/libzapret2_nfqws.so
+          key: zapret2-android-${{ runner.os }}-ndk30-221d7dff-v1
+
+      - name: Stage pinned Zapret2 Lua assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p V2rayNG/app/src/main/assets/zapret2
+          cp zapret2/lua/zapret-lib.lua V2rayNG/app/src/main/assets/zapret2/zapret-lib.lua
+          cp zapret2/lua/zapret-antidpi.lua V2rayNG/app/src/main/assets/zapret2/zapret-antidpi.lua
+          sha256sum V2rayNG/app/src/main/assets/zapret2/*.lua
 
       - name: Restore libhevtun cache
         id: libhevtun-cache
@@ -146,14 +281,17 @@ jobs:
           java-version: '21'
           cache: gradle
 
-      - name: Run focused SlipNet unit tests
+      - name: Run focused Windows-v2 parity unit tests
         working-directory: V2rayNG
         shell: bash
         run: |
           set -euo pipefail
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           chmod 755 gradlew
-          ./gradlew testFdroidDebugUnitTest             --tests com.v2ray.ang.fmt.SlipNetFmtTest             --tests com.v2ray.ang.core.SlipNetRuntimeManagerTest
+          ./gradlew testFdroidDebugUnitTest \
+            --tests com.v2ray.ang.fmt.SlipNetFmtTest \
+            --tests com.v2ray.ang.core.SlipNetRuntimeManagerTest \
+            --tests com.v2ray.ang.bypass.ConnectionParityContractTest
 
       - name: Assemble unsigned fdroid release APKs
         working-directory: V2rayNG
@@ -162,7 +300,7 @@ jobs:
           set -euo pipefail
           ./gradlew assembleFdroidRelease
 
-      - name: Verify ARMv7 and x86_64 SlipNet payload packaging
+      - name: Verify ARMv7 and universal native parity payload packaging
         shell: bash
         run: |
           set -euo pipefail
@@ -172,7 +310,21 @@ jobs:
           test -n "$UNIVERSAL_APK"
 
           unzip -l "$ARMV7_APK" | grep -F 'lib/armeabi-v7a/libslipnet_exec.so'
-          unzip -l "$UNIVERSAL_APK" | grep -F 'lib/armeabi-v7a/libslipnet_exec.so'
-          unzip -l "$UNIVERSAL_APK" | grep -F 'lib/x86_64/libslipnet_exec.so'
+          unzip -l "$ARMV7_APK" | grep -F 'lib/armeabi-v7a/libzapret2_nfqws.so'
+          unzip -l "$ARMV7_APK" | grep -F 'assets/zapret2/zapret-lib.lua'
+          unzip -l "$ARMV7_APK" | grep -F 'assets/zapret2/zapret-antidpi.lua'
 
-          sha256sum "$ARMV7_APK" "$UNIVERSAL_APK"
+          unzip -l "$UNIVERSAL_APK" | grep -F 'lib/armeabi-v7a/libslipnet_exec.so'
+          unzip -l "$UNIVERSAL_APK" | grep -F 'lib/armeabi-v7a/libzapret2_nfqws.so'
+          unzip -l "$UNIVERSAL_APK" | grep -F 'lib/x86_64/libslipnet_exec.so'
+          unzip -l "$UNIVERSAL_APK" | grep -F 'lib/x86_64/libzapret2_nfqws.so'
+          unzip -l "$UNIVERSAL_APK" | grep -F 'assets/zapret2/zapret-lib.lua'
+          unzip -l "$UNIVERSAL_APK" | grep -F 'assets/zapret2/zapret-antidpi.lua'
+
+          file V2rayNG/app/libs/armeabi-v7a/libzapret2_nfqws.so
+          file V2rayNG/app/libs/x86_64/libzapret2_nfqws.so
+          sha256sum \
+            V2rayNG/app/libs/armeabi-v7a/libzapret2_nfqws.so \
+            V2rayNG/app/libs/x86_64/libzapret2_nfqws.so \
+            "$ARMV7_APK" \
+            "$UNIVERSAL_APK"

@@ -1,0 +1,148 @@
+package com.v2ray.ang.bypass
+
+import com.v2ray.ang.AppConfig
+import com.v2ray.ang.dto.entities.ProfileItem
+import com.v2ray.ang.enums.EConfigType
+import com.v2ray.ang.root.Zapret2RuntimeManager
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class ConnectionParityContractTest {
+    @Test
+    fun windowsZapretBuiltInsProduceExactProductionArguments() {
+        val generic = requireNotNull(Zapret2ProfileManager.find(Zapret2ProfileManager.TLS_GENERIC_ID))
+        val ws = requireNotNull(Zapret2ProfileManager.find(Zapret2ProfileManager.TLS_WS_ID))
+
+        assertEquals(
+            listOf(
+                "--payload=tls_client_hello",
+                "--lua-desync=tcpseg:pos=0,midsld:ip_id=rnd:repeats=260",
+            ),
+            Zapret2ProfileManager.buildStrategyArguments(generic),
+        )
+        assertEquals(
+            listOf(
+                "--payload=tls_client_hello",
+                "--lua-desync=tcpseg:pos=0,1:ip_id=rnd:repeats=260",
+            ),
+            Zapret2ProfileManager.buildStrategyArguments(ws),
+        )
+    }
+
+    @Test
+    fun privilegedDesyncValidationRejectsUnsupportedOrInjectedInput() {
+        val base = requireNotNull(Zapret2ProfileManager.find(Zapret2ProfileManager.TLS_GENERIC_ID))
+
+        val unsupported = base.copy(luaDesync = listOf("os_execute:cmd=x"))
+        assertFalse(Zapret2ProfileManager.validate(unsupported).success)
+
+        val injectedPayload = base.copy(payload = "tls_client_hello;reboot")
+        assertFalse(Zapret2ProfileManager.validate(injectedPayload).success)
+
+        val valid = base.copy(luaDesync = listOf("tcpseg:pos=0,midsld:ip_id=rnd:repeats=260"))
+        assertTrue(Zapret2ProfileManager.validate(valid).success)
+    }
+
+    @Test
+    fun zapretEligibilityMatchesWindowsTlsTcpLikeBoundary() {
+        val eligible = ProfileItem.create(EConfigType.VLESS).apply {
+            server = "example.com"
+            serverPort = "443"
+            network = "ws"
+            security = "tls"
+        }
+        assertTrue(ConnectionStrategyManager.isZapretEligibleNode(eligible))
+
+        assertFalse(ConnectionStrategyManager.isZapretEligibleNode(eligible.copy(network = "kcp")))
+        assertFalse(ConnectionStrategyManager.isZapretEligibleNode(eligible.copy(security = "")))
+        assertFalse(ConnectionStrategyManager.isZapretEligibleNode(eligible.copy(serverPort = "0")))
+        assertFalse(
+            ConnectionStrategyManager.isZapretEligibleNode(
+                ProfileItem.create(EConfigType.SLIPNET).apply {
+                    server = "slipnet://opaque"
+                    serverPort = AppConfig.PORT_SLIPNET
+                },
+            ),
+        )
+    }
+
+    @Test
+    fun directStrategyIdentityTracksIpv6AndRouteOnlyIndependently() {
+        assertEquals(
+            ConnectionStrategyManager.DIRECT_IPV4_NORMAL_ID,
+            ConnectionStrategyManager.directStrategyId(routeOnly = false, ipv6 = false),
+        )
+        assertEquals(
+            ConnectionStrategyManager.DIRECT_IPV6_NORMAL_ID,
+            ConnectionStrategyManager.directStrategyId(routeOnly = false, ipv6 = true),
+        )
+        assertEquals(
+            ConnectionStrategyManager.DIRECT_IPV4_ROUTE_ONLY_ID,
+            ConnectionStrategyManager.directStrategyId(routeOnly = true, ipv6 = false),
+        )
+        assertEquals(
+            ConnectionStrategyManager.DIRECT_IPV6_ROUTE_ONLY_ID,
+            ConnectionStrategyManager.directStrategyId(routeOnly = true, ipv6 = true),
+        )
+    }
+
+    @Test
+    fun relayProfilePreservesTlsAndTransportIdentityWithoutMutatingSource() {
+        val source = ProfileItem.create(EConfigType.VLESS).apply {
+            server = "edge.example.com"
+            serverPort = "443"
+            network = "ws"
+            security = "tls"
+            sni = ""
+            host = ""
+        }
+
+        val relay = Zapret2FlowRelay.buildRelayProfile(source, 23456)
+
+        assertEquals("edge.example.com", source.server)
+        assertEquals("443", source.serverPort)
+        assertEquals(AppConfig.LOOPBACK, relay.server)
+        assertEquals("23456", relay.serverPort)
+        assertEquals("edge.example.com", relay.sni)
+        assertEquals("edge.example.com", relay.host)
+    }
+
+    @Test
+    fun nfqueueTestRuleIsScopedToOwnedSourcePortAndTarget() {
+        val rules = Zapret2RuntimeManager.buildNfqueueRules(
+            targets = listOf("203.0.113.10"),
+            port = 443,
+            sourcePorts = listOf(43123),
+        )
+
+        assertEquals(1, rules.size)
+        val rule = rules.single()
+        assertTrue(rule.contains("--sport 43123"))
+        assertTrue(rule.contains("--dport 443"))
+        assertTrue(rule.contains("203.0.113.10"))
+        assertTrue(rule.contains("--queue-num 300"))
+        assertTrue(rule.contains("--queue-bypass"))
+        assertTrue(rule.contains("0x40000000"))
+    }
+
+    @Test
+    fun historicalPassNeverCreatesLiveRoute() {
+        ConnectionRouteState.clearLive()
+        ConnectionRouteState.recordTest(
+            ConnectionLabResult(
+                nodeId = "node-a",
+                strategyId = Zapret2ProfileManager.TLS_GENERIC_ID,
+                status = ConnectionTestStatus.PASS,
+                stage = "accepted",
+            ),
+        )
+
+        assertFalse(ConnectionRouteState.isRouteRunning("node-a", Zapret2ProfileManager.TLS_GENERIC_ID))
+        assertEquals(
+            ConnectionTestStatus.PASS,
+            ConnectionRouteState.lastTest("node-a", Zapret2ProfileManager.TLS_GENERIC_ID)?.status,
+        )
+    }
+}

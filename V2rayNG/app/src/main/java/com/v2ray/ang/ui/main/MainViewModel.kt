@@ -311,6 +311,7 @@ class MainViewModel(
             MainAction.RestartService,
             MainAction.LocateSelectedServer,
             is MainAction.EditServer,
+            is MainAction.OpenConnectionLab,
             is MainAction.ShareClipboard,
             is MainAction.ShareFullContent,
             is MainAction.OpenSubscriptionLink -> {

@@ -28,8 +28,12 @@ object CoreConfigContextBuilder {
      *
      * Null is returned only when the selected profile cannot be loaded.
      */
-    fun build(context: Context, guid: String): CoreConfigContext? {
-        val config = MmkvManager.decodeServerConfig(guid) ?: return null
+    fun build(
+        context: Context,
+        guid: String,
+        primaryProfileOverride: ProfileItem? = null,
+    ): CoreConfigContext? {
+        val config = primaryProfileOverride ?: MmkvManager.decodeServerConfig(guid) ?: return null
 
         // CUSTOM: return immediately — CoreConfigManager handles this path on its own.
         if (config.configType == EConfigType.CUSTOM) {

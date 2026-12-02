@@ -12,6 +12,10 @@ import android.os.ParcelFileDescriptor
 import android.system.OsConstants
 import androidx.core.content.ContextCompat
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.bypass.ConnectionRouteState
+import com.v2ray.ang.bypass.ConnectionStrategyManager
+import com.v2ray.ang.bypass.RuntimeRoute
+import com.v2ray.ang.bypass.Zapret2ProfileManager
 import com.v2ray.ang.contracts.IDialerService
 import com.v2ray.ang.contracts.ServiceControl
 import com.v2ray.ang.dto.ConnectionTestResult
@@ -26,6 +30,7 @@ import com.v2ray.ang.handler.NotificationManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.handler.SpeedtestManager
 import com.v2ray.ang.helper.MessageHelper
+import com.v2ray.ang.root.Zapret2RuntimeManager
 import com.v2ray.ang.service.DialerNativeService
 import com.v2ray.ang.service.DialerWebviewService
 import com.v2ray.ang.service.NetworkMonitor
@@ -78,6 +83,14 @@ object CoreServiceManager {
      */
     fun isRunning() = coreController.isRunning
 
+    fun isRouteRunning(nodeId: String, strategyId: String): Boolean {
+        val route = ConnectionRouteState.currentRoute() ?: return false
+        if (route.nodeId != nodeId || route.strategyId != strategyId || !isRunning()) return false
+        if (route.requiresSlipNet && !SlipNetRuntimeManager.isRunning()) return false
+        if (route.requiresZapret2 && !Zapret2RuntimeManager.ownsRoute(nodeId, strategyId)) return false
+        return true
+    }
+
     /**
      * Gets the name of the currently running server.
      * @return The name of the running server.
@@ -105,6 +118,9 @@ object CoreServiceManager {
             doStartCoreLoop(service, vpnInterface)
             return true
         } catch (e: Exception) {
+            ConnectionRouteState.clearLive()
+            runCatching { if (isRunning()) coreController.stopLoop() }
+            Zapret2RuntimeManager.stop(service)
             SlipNetRuntimeManager.stop()
             currentConfig = null
             val message = e.message?.takeUnless { it.isBlank() } ?: e.javaClass.simpleName
@@ -132,11 +148,17 @@ object CoreServiceManager {
     private fun launchCore(service: Service, vpnInterface: ParcelFileDescriptor?, isReload: Boolean = false) {
         val guid = MmkvManager.getSelectServer() ?: error("No server selected")
         val config = MmkvManager.decodeServerConfig(guid) ?: error("Failed to decode server config")
+        val strategyId = ConnectionStrategyManager.getPreferredStrategyId(guid, config)
         val isSlipNet = config.configType == EConfigType.SLIPNET
+        val zapretProfile = Zapret2ProfileManager.find(strategyId)
+        val requiresZapret2 = zapretProfile != null
+
+        ConnectionRouteState.clearLive()
 
         if (isSlipNet) {
             LogUtil.i(AppConfig.TAG, "SlipNet stage=starting_slipnet")
             val slipNetStart = SlipNetRuntimeManager.start(service, config) {
+                ConnectionRouteState.clearLive()
                 if (isRunning()) {
                     LogUtil.e(AppConfig.TAG, "SlipNet route invalidated by runtime exit")
                     serviceControl?.get()?.stopService()
@@ -150,12 +172,34 @@ object CoreServiceManager {
             SlipNetRuntimeManager.stop()
         }
 
-        LogUtil.i(AppConfig.TAG, "StartCore-Manager: Starting core loop for ${config.remarks}")
+        if (requiresZapret2) {
+            LogUtil.i(AppConfig.TAG, "Zapret2 stage=starting strategy=$strategyId")
+            val zapretStart = Zapret2RuntimeManager.start(
+                context = service,
+                nodeId = guid,
+                node = config,
+                profile = zapretProfile,
+                ownerId = "live:$guid:$strategyId",
+                replaceExisting = true,
+            ) {
+                ConnectionRouteState.clearLive()
+                if (isRunning()) {
+                    LogUtil.e(AppConfig.TAG, "Zapret2 route invalidated by runtime exit")
+                    serviceControl?.get()?.stopService()
+                }
+            }
+            if (!zapretStart.success) {
+                error(zapretStart.message.ifBlank { "Zapret2 failed to start" })
+            }
+        } else {
+            Zapret2RuntimeManager.stop(service)
+        }
+
+        LogUtil.i(AppConfig.TAG, "StartCore-Manager: Starting core loop for ${config.remarks} strategy=$strategyId")
         if (isSlipNet) LogUtil.i(AppConfig.TAG, "SlipNet stage=starting_xray")
         val result = CoreConfigManager.getV2rayConfig(service, guid)
         LogUtil.d(AppConfig.TAG, result.content)
         if (!result.status) {
-            if (isSlipNet) SlipNetRuntimeManager.stop()
             error(result.errorMessage.ifBlank { "Failed to get V2Ray config" })
         }
 
@@ -178,16 +222,14 @@ object CoreServiceManager {
         coreController.startLoop(result.content, tunFd)
 
         if (!isRunning()) {
-            if (isSlipNet) SlipNetRuntimeManager.stop()
-            currentConfig = null
             error("Core failed to start")
         }
         if (isSlipNet && !SlipNetRuntimeManager.isRunning()) {
-            coreController.stopLoop()
-            currentConfig = null
             error("SlipNet exited during core startup")
         }
-        if (isSlipNet) LogUtil.i(AppConfig.TAG, "SlipNet stage=active")
+        if (requiresZapret2 && !Zapret2RuntimeManager.ownsRoute(guid, strategyId)) {
+            error("Zapret2 exited during core startup")
+        }
 
         if (browserDialer != null) {
             browserDialer!!.stop()
@@ -207,11 +249,75 @@ object CoreServiceManager {
             else -> {}
         }
 
+        if (shouldExpectLocalSocks() && !waitForCoreSocksReady()) {
+            error("Core SOCKS endpoint did not become ready")
+        }
+
+        val acceptedDelay = validateCurrentEgress()
+        if (acceptedDelay < 0) {
+            error("Core egress acceptance failed")
+        }
+
+        ConnectionRouteState.markLive(
+            RuntimeRoute(
+                nodeId = guid,
+                strategyId = strategyId,
+                requiresSlipNet = isSlipNet,
+                requiresZapret2 = requiresZapret2,
+            ),
+        )
+        if (isSlipNet) LogUtil.i(AppConfig.TAG, "SlipNet stage=active")
+        if (requiresZapret2) LogUtil.i(AppConfig.TAG, "Zapret2 stage=accepted strategy=$strategyId")
+
         if (!isReload) {
             MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_SUCCESS, "")
         }
         NotificationManager.startSpeedNotification()
-        LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core started successfully")
+        LogUtil.i(AppConfig.TAG, "StartCore-Manager: Route accepted strategy=$strategyId egress_delay_ms=$acceptedDelay")
+    }
+
+    private fun shouldExpectLocalSocks(): Boolean {
+        val forcedByHev = SettingsManager.isVpnMode() && SettingsManager.isUsingHevTun()
+        val forcedByRoot = SettingsManager.isRootMode() ||
+            MmkvManager.decodeSettingsBool(AppConfig.PREF_ROOT_LAN_SHARING)
+        return forcedByHev || forcedByRoot ||
+            MmkvManager.decodeSettingsBool(AppConfig.PREF_ENABLE_LOCAL_PROXY, true)
+    }
+
+    private fun waitForCoreSocksReady(timeoutMs: Long = 10_000L): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        val port = SettingsManager.getSocksPort()
+        while (System.currentTimeMillis() < deadline) {
+            try {
+                java.net.Socket().use { socket ->
+                    socket.soTimeout = 700
+                    socket.connect(InetSocketAddress(AppConfig.LOOPBACK, port), 700)
+                    socket.getOutputStream().apply {
+                        write(byteArrayOf(0x05, 0x02, 0x00, 0x02))
+                        flush()
+                    }
+                    val reply = ByteArray(2)
+                    val read = socket.getInputStream().read(reply)
+                    if (read == 2 && reply[0] == 0x05.toByte() && reply[1] != 0xff.toByte()) {
+                        return true
+                    }
+                }
+            } catch (_: Exception) {
+                // Retry until the bounded readiness deadline.
+            }
+            Thread.sleep(100)
+        }
+        return false
+    }
+
+    private fun validateCurrentEgress(): Long {
+        val primary = runCatching {
+            coreController.measureDelay(SettingsManager.getDelayTestUrl())
+        }.getOrDefault(-1L)
+        if (primary >= 0) return primary
+        return runCatching {
+            coreController.measureDelay(SettingsManager.getDelayTestUrl(true))
+        }.getOrDefault(-1L)
     }
 
     /**
@@ -221,6 +327,7 @@ object CoreServiceManager {
      */
     fun stopCoreLoop(): Boolean {
         connectionTestScope.coroutineContext.cancelChildren()
+        ConnectionRouteState.clearLive()
         val service = getService() ?: return false
 
         networkMonitor?.unregister()
@@ -234,16 +341,17 @@ object CoreServiceManager {
                 } catch (e: Exception) {
                     LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to stop V2Ray loop", e)
                 } finally {
+                    Zapret2RuntimeManager.stop(service)
                     SlipNetRuntimeManager.stop()
                     currentConfig = null
                 }
             }
         } else {
+            Zapret2RuntimeManager.stop(service)
             SlipNetRuntimeManager.stop()
             currentConfig = null
         }
 
-        // Close existing browser dialer
         CoreNativeManager.reconcileBrowserDialer("")
         if (browserDialer != null) {
             browserDialer!!.stop()
@@ -298,15 +406,20 @@ object CoreServiceManager {
 
             isReloading = true
             connectionTestScope.coroutineContext.cancelChildren()
+            ConnectionRouteState.clearLive()
             LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core reload start...")
 
             coreController.stopLoop()
+            Zapret2RuntimeManager.stop(service)
             SlipNetRuntimeManager.stop()
             launchCore(service, tunFd, isReload = true)
 
             LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core reload finished")
             true
         } catch (e: Exception) {
+            ConnectionRouteState.clearLive()
+            runCatching { if (isRunning()) coreController.stopLoop() }
+            Zapret2RuntimeManager.stop(service)
             SlipNetRuntimeManager.stop()
             currentConfig = null
             val message = e.message?.takeUnless { it.isBlank() } ?: e.javaClass.simpleName

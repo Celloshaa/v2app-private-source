@@ -568,5 +568,15 @@
     <string name="slipnet_resolver_ip">Resolver IP</string>
     <string name="slipnet_scan">Scan resolver</string>
     <string name="slipnet_invalid_uri">Invalid SlipNet URI</string>
+    <string name="connection_lab_title">Connection Lab</string>
+    <string name="connection_lab_profile">Profile</string>
+    <string name="connection_lab_missing_profile">Profile is unavailable.</string>
+    <string name="connection_lab_selected_hint">Choose the strategy for the next connection. Smart Test does not replace the current live route.</string>
+    <string name="connection_lab_smart_test">Smart Test selected strategy</string>
+    <string name="connection_lab_testing">Testing…</string>
+    <string name="connection_lab_pass">PASS</string>
+    <string name="connection_lab_fail">FAIL</string>
+    <string name="connection_lab_isolation">Isolation limitation</string>
+    <string name="connection_lab_cancelled">Cancelled</string>
 
 </resources>
