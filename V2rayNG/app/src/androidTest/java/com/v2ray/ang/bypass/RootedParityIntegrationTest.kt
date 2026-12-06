@@ -131,12 +131,15 @@ class RootedParityIntegrationTest {
                 // Stop wins while a candidate is waiting for egress; no stale rollback.
                 val slow = "ci-inflight"
                 MmkvManager.encodeServerConfig(slow, ProfileItem.create(EConfigType.CUSTOM))
-                MmkvManager.encodeServerRaw(slow, """{"inbounds":[{"listen":"127.0.0.1","port":10809,"protocol":"socks","settings":{"auth":"noauth"}}],"outbounds":[{"protocol":"blackhole"}]}""")
+                MmkvManager.encodeServerRaw(slow, requireNotNull(MmkvManager.decodeServerRaw(good)))
+                http.holdResponses()
                 MmkvManager.setSelectServer(slow)
                 LauncherManager.restartService(context)
+                assertTrue("candidate reached owned HTTP response barrier", http.blocked.await(10, TimeUnit.SECONDS))
                 await("candidate in flight") { ConnectionRouteState.currentRoute() == null }
                 LauncherManager.stopService(context)
                 await("cancelled route TUN cleanup") { !root("ip link show ${AppConfig.ROOT_TUN_NAME}").success }
+                http.releaseResponses()
                 await("cancelled candidate relinquished ownership", 45_000) { journal().contains("superseded") }
                 assertNull(ConnectionRouteState.currentRoute())
                 assertTrue(root("iptables -t mangle -S V2APP_CI_EXTERNAL").success)
@@ -343,6 +346,10 @@ class RootedParityIntegrationTest {
         val port: Int get() = server.localPort
         val accepted = AtomicInteger()
         val completed = AtomicInteger()
+        val blocked = CountDownLatch(1)
+        @Volatile private var responseBarrier: CountDownLatch? = null
+        fun holdResponses() { responseBarrier = CountDownLatch(1) }
+        fun releaseResponses() { responseBarrier?.countDown(); responseBarrier = null }
         fun assertHealthy() {
             Socket("127.0.0.1", port).use { socket ->
                 socket.soTimeout = 2000
@@ -360,6 +367,10 @@ class RootedParityIntegrationTest {
                             it.soTimeout = 5000
                             val reader = it.getInputStream().bufferedReader()
                             while (!reader.readLine().isNullOrEmpty()) { /* drain HTTP request */ }
+                            responseBarrier?.let { barrier ->
+                                blocked.countDown()
+                                check(barrier.await(45, TimeUnit.SECONDS)) { "HTTP response barrier expired" }
+                            }
                             it.getOutputStream().write("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
                             completed.incrementAndGet()
                         }
@@ -367,6 +378,6 @@ class RootedParityIntegrationTest {
                 }
             }
         }
-        override fun close() { server.close(); executor.shutdownNow() }
+        override fun close() { releaseResponses(); server.close(); executor.shutdownNow() }
     }
 }
