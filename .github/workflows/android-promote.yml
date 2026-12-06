@@ -24,6 +24,11 @@ jobs:
             if (run.conclusion !== 'success' || run.head_sha !== '19b21b920c9b87fb0960fc149ff7196b175310f5' ||
                 artifact.workflow_run.id !== run.id || artifact.expired)
               throw new Error('Accepted retained canonical artifact required');
+            const {data: diff} = await github.request('GET /repos/{owner}/{repo}/compare/{basehead}',
+              {...context.repo, basehead: run.head_sha+'...'+context.sha});
+            if (!['ahead', 'identical'].includes(diff.status) ||
+                diff.files.some(f => f.filename !== '.github/workflows/android-promote.yml'))
+              throw new Error('Delivery commit must preserve the exact verified application source');
 
       - name: Retrieve exact retained bytes without rebuilding
         uses: actions/download-artifact@v5
@@ -51,9 +56,10 @@ jobs:
             } catch (error) {
               if (error.status !== 404) throw error;
               ({data: release} = await github.rest.repos.createRelease({...context.repo,
-                tag_name: tag, target_commitish: sha, name: 'V2App 2.3.14 — Android ARMv7', draft: true,
+                tag_name: tag, target_commitish: context.sha, name: 'V2App 2.3.14 — Android ARMv7', draft: true,
                 body: 'Download V2App-v2-android-armeabi-v7a.apk below and install it directly.\n\n'+
                   'Exact retained canonical APK; no rebuild or repackaging.\n\nSource: '+sha+
+                  '\nDelivery tag commit (publication workflow only): '+context.sha+
                   '\nSHA-256: '+proof.apk_sha256+
                   '\nVerification: https://github.com/'+context.repo.owner+'/'+context.repo.repo+'/actions/runs/47692844952'+
                   '\nCanonical build: https://github.com/'+context.repo.owner+'/'+context.repo.repo+'/actions/runs/47693750390'+
