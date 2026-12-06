@@ -1,6 +1,7 @@
 package com.v2ray.ang.ui.bypass
 
 import android.content.Intent
+import androidx.compose.ui.platform.testTag
 import android.os.Bundle
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -56,7 +57,7 @@ class ConnectionCenterActivity : HelperBaseComponentActivity() {
                 }
                 if (!state.loading && state.nodes.isEmpty()) Text(stringResource(R.string.v2_no_profiles))
                 state.nodes.forEach { node -> key(node.id) {
-                    OutlinedCard(Modifier.fillMaxWidth()) {
+                    OutlinedCard(Modifier.fillMaxWidth().testTag("connection-node-${node.id}")) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(node.name, style = MaterialTheme.typography.titleLarge)
                             if (node.slipnet) {

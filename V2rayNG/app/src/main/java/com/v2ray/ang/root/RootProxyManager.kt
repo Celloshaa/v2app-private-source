@@ -327,11 +327,15 @@ object RootProxyManager {
      */
     private fun buildDnsDnat(cmd: String): String {
         val dnsChain = AppConfig.ROOT_DNS_OUT_CHAIN
+        val ipv6 = cmd == "ip6tables"
         val dns = SettingsManager.getRemoteDnsServers()
-            .firstOrNull { Utils.isPureIpAddress(it) && !it.contains(":") }
-            ?: AppConfig.ROOT_LAN_DNS
-        val lanCidrs = if (cmd == "ip6tables") bypassCidrsV6 else bypassCidrs
+            .firstOrNull { Utils.isPureIpAddress(it) && it.contains(":") == ipv6 }
+            ?: if (ipv6) "2606:4700:4700::1111" else AppConfig.ROOT_LAN_DNS
+        val lanCidrs = if (ipv6) bypassCidrsV6 else bypassCidrs
         return buildString {
+            // Some Android kernels support IPv6 routing/mangle but have no IPv6 NAT.
+            // DNS rewriting is optional there; its absence must not reject the route.
+            if (ipv6) appendLine("if $cmd -t nat -L >/dev/null 2>&1; then")
             appendLine("$cmd -t nat -N $dnsChain 2>/dev/null || true")
             appendLine("$cmd -t nat -F $dnsChain")
             lanCidrs.forEach {
@@ -340,6 +344,7 @@ object RootProxyManager {
             }
             appendLine("$cmd -t nat -D OUTPUT -j $dnsChain 2>/dev/null || true")
             appendLine("$cmd -t nat -A OUTPUT -j $dnsChain")
+            if (ipv6) appendLine("fi")
         }
     }
 

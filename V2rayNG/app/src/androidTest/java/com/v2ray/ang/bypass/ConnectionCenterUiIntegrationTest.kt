@@ -3,6 +3,8 @@ package com.v2ray.ang.bypass
 import android.content.Intent
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
@@ -33,14 +35,16 @@ class ConnectionCenterUiIntegrationTest {
         try {
             ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java)).use {
                 compose.waitUntil(20_000) { compose.onAllNodesWithText("Connection Center · Normal / Zapret2 / SlipNet").fetchSemanticsNodes().isNotEmpty() }
-                compose.onNodeWithText("Connection Center · Normal / Zapret2 / SlipNet").performClick()
+                compose.onNode(hasText("Connection Center · Normal / Zapret2 / SlipNet") and
+                    SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)).performClick()
                 compose.waitUntil(10_000) { compose.onAllNodesWithText(profile.remarks).fetchSemanticsNodes().isNotEmpty() }
-                compose.onNodeWithText("Normal · four conditions").performScrollTo().assertIsDisplayed()
+                val ownCard = hasAnyAncestor(hasTestTag("connection-node-$id"))
+                compose.onNode(hasText("Normal · four conditions") and ownCard).performScrollTo().assertIsDisplayed()
                 ConnectionStrategyManager.directStrategyIds.forEach { strategy ->
-                    compose.onNodeWithText(ConnectionStrategyManager.displayName(strategy)).performScrollTo().assertIsDisplayed()
+                    compose.onNode(hasText(ConnectionStrategyManager.displayName(strategy)) and ownCard).performScrollTo().assertIsDisplayed()
                 }
                 listOf(Zapret2ProfileManager.TLS_GENERIC_ID, Zapret2ProfileManager.TLS_WS_ID).forEach { strategy ->
-                    compose.onNodeWithText(ConnectionStrategyManager.displayName(strategy)).performScrollTo().assertIsDisplayed()
+                    compose.onNode(hasText(ConnectionStrategyManager.displayName(strategy)) and ownCard).performScrollTo().assertIsDisplayed()
                 }
                 // Import is a first-class action, not dependent on already having a SlipNet node.
                 compose.onNodeWithText("Add SlipNet").performScrollTo().performClick()
