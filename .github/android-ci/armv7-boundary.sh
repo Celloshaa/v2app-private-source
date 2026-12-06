@@ -8,7 +8,14 @@ for native in V2rayNG/app/libs/armeabi-v7a/*.so; do
   "$READELF" -h "$native" | grep -q 'ELF32'
   "$READELF" -h "$native" | grep -q 'ARM'
   "$READELF" -l "$native" | grep -E 'INTERP|Requesting' || true
-  "$READELF" -d "$native" | grep NEEDED || true
+  dependencies="$("$READELF" -d "$native" | sed -n 's/.*Shared library: \[\(.*\)\].*/\1/p')"
+  for dependency in $dependencies; do
+    case "$dependency" in
+      libc.so|libm.so|libdl.so|liblog.so|libandroid.so|libz.so) ;;
+      *) test -f "V2rayNG/app/libs/armeabi-v7a/$dependency" ;;
+    esac
+  done
+  printf '%s\n' "$dependencies"
 done
 # Xray's ARMv7 shared library is shipped inside the pinned AAR.
 unzip -p V2rayNG/app/libs/libv2ray.aar jni/armeabi-v7a/libgojni.so > "$RUNNER_TEMP/libgojni-armv7.so"

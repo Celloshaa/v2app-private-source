@@ -170,10 +170,11 @@ class RootedParityIntegrationTest {
                     LauncherManager.startService(context, good)
                     // Acknowledged in-place restart also proves equivalent start did not replace/stop its owner.
                     val switches = journal().split("switching").size
+                    val rollbacks = journal().split("rollback_accepted").size
                     MmkvManager.setSelectServer(bad)
                     LauncherManager.restartService(context)
                     await("$mode switch handled") { journal().split("switching").size > switches }
-                    await("$mode previous route restored") { ConnectionRouteState.currentRoute() == original && journal().contains("rollback_accepted") }
+                    await("$mode previous route restored") { ConnectionRouteState.currentRoute() == original && journal().split("rollback_accepted").size > rollbacks }
                     assertEquals(bad, MmkvManager.getSelectServer())
                 } finally {
                     LauncherManager.stopService(context)

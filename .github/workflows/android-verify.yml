@@ -400,13 +400,15 @@ jobs:
           arch: x86_64
           avd-name: v2app-root
           force-avd-creation: false
+          disk-size: 3072M
+          emulator-boot-timeout: 300
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -writable-system -no-snapshot-save
           script: bash .github/android-ci/root-emulator.sh
 
       - name: Preserve exact failed runtime evidence
         if: failure() && (inputs.scope == 'runtime' || inputs.scope == 'full')
         run: |
-          adb logcat -d -t 2000 > "$RUNNER_TEMP/android-runtime.log" || true
+          timeout 10 adb logcat -d -t 2000 > "$RUNNER_TEMP/android-runtime.log" || true
           cat V2rayNG/app/build/outputs/androidTest-results/connected/*/*.xml 2>/dev/null | tail -c 12000 || true
           tail -n 150 "$RUNNER_TEMP/android-runtime.log"
 
@@ -431,7 +433,10 @@ jobs:
             const digest = path => crypto.createHash('sha256').update(fs.readFileSync(path)).digest('hex');
             const {data} = await github.rest.actions.listJobsForWorkflowRun({...context.repo, run_id: context.runId});
             const job = data.jobs.find(j => j.name === 'Android canonical gate');
-            const proof = {source_sha: context.sha, workflow: context.workflow,
+            const {data: proofRun} = await github.rest.actions.getWorkflowRun({...context.repo, run_id: Number(process.env.PROOF_RUN)});
+            const {data: proofJobs} = await github.rest.actions.listJobsForWorkflowRun({...context.repo, run_id: Number(process.env.PROOF_RUN)});
+            const proof = {source_sha: context.sha, workflow: context.workflow, workflow_id: proofRun.workflow_id,
+              verification_jobs: proofJobs.jobs.map(j=>({id:j.id,name:j.name,conclusion:j.conclusion})),
               verification_run_id: Number(process.env.PROOF_RUN), build_run_id: context.runId,
               build_job_id: job?.id, abi: 'armeabi-v7a', version: '2.3.13-v2-armv7',
               apk: 'V2App-v2-android-armeabi-v7a.apk',
