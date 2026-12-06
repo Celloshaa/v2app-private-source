@@ -60,6 +60,11 @@ sudo /usr/sbin/sshd -f "$RUNNER_TEMP/v2app-sshd.conf"
 adb reverse tcp:22222 tcp:22222
 cd V2rayNG
 echo 'Runtime boundary: Android instrumentation'
+# Cached disposable AVDs can contain an app signed before the CI key was retained.
+# Upgrade/data-retention acceptance still happens later within this same run.
+for ci_package in com.v2ray.ang.fdroid.test com.v2ray.ang.fdroid; do
+  if adb shell pm path "$ci_package" | grep -q '^package:'; then adb uninstall "$ci_package"; fi
+done
 timeout --kill-after=5s 11m "$ADB_BIN" logcat -v threadtime -s com.v2ray.ang.fdroid:V GoLog:V TestRunner:V AndroidRuntime:E > "$RUNNER_TEMP/app-runtime.log" &
 app_log_pid=$!
 runner_args=()

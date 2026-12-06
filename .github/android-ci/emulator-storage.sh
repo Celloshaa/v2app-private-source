@@ -5,7 +5,8 @@ set -euo pipefail
 # Android toolchains, Gradle/native/dependency caches or existing AVD state.
 avd_dir="${ANDROID_AVD_HOME:-$HOME/.android/avd}"
 available() { df -B1 --output=avail "$avd_dir" | tail -n 1 | tr -d ' '; }
-required=$((9 * 1024 * 1024 * 1024))
+# Emulator requires 7.2 GiB for its 6 GiB image; retain additional working headroom.
+required=$((8 * 1024 * 1024 * 1024))
 df -h "$avd_dir"
 if [ "$(available)" -lt "$required" ]; then
   test "${GITHUB_ACTIONS:-}" = true

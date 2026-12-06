@@ -17,6 +17,8 @@ for path in sorted(reports.rglob("*.xml")):
         print(f"{state}: {case.get('classname')}#{case.get('name')}")
         for failure in failures:
             print((failure.text or failure.get("message", ""))[:2500])
+assert outcomes, "Instrumentation executed no test cases"
+assert all(state == "PASS" for state in outcomes.values()), "Instrumentation has failed or skipped cases"
 if os.environ.get("REQUIRE_FULL_RUNTIME") == "true":
     package = "com.v2ray.ang.bypass."
     required = {

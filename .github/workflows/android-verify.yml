@@ -359,7 +359,8 @@ jobs:
 
       - name: Preserve private CI install signing identity
         if: inputs.scope != 'contracts'
-        uses: actions/cache@v6
+        id: signing-cache
+        uses: actions/cache/restore@v6
         with:
           path: ~/.android/debug.keystore
           key: v2app-android-private-ci-signing-v1
@@ -415,6 +416,13 @@ jobs:
             V2rayNG/.gradle
             V2rayNG/app/build
           key: android-instrumentation-${{ runner.os }}-${{ github.sha }}
+
+      - name: Retain generated signing identity before acceptance
+        if: (inputs.scope == 'runtime' || inputs.scope == 'full') && steps.signing-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.android/debug.keystore
+          key: v2app-android-private-ci-signing-v1
 
       - name: Ensure measured space before restoring emulator images
         if: inputs.scope == 'runtime' || inputs.scope == 'full'
