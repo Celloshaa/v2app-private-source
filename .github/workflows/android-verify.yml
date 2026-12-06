@@ -407,8 +407,9 @@ jobs:
           arch: x86_64
           avd-name: v2app-root
           force-avd-creation: false
-          disk-size: 3072M
+          disk-size: 6144M
           emulator-boot-timeout: 300
+          pre-emulator-launch-script: bash .github/android-ci/emulator-storage.sh
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -writable-system -no-snapshot-save
           script: bash .github/android-ci/root-emulator.sh
 
