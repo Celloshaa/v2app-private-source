@@ -57,7 +57,7 @@ jobs:
             adb logcat -c
             adb install retained/V2App-v2-android-armeabi-v7a.apk > install-result.txt 2>&1 || { cat install-result.txt; adb logcat -d -s PackageManager PackageInstaller NativeLibraryHelper; exit 1; }
             cat install-result.txt
-            adb shell dumpsys package com.v2ray.ang.fdroid | rg 'versionCode=|versionName=|primaryCpuAbi=|minSdk=|targetSdk='
+            adb shell dumpsys package com.v2ray.ang.fdroid | grep -E 'versionCode=|versionName=|primaryCpuAbi=|minSdk=|targetSdk='
       - name: Retain ARM-capable diagnostic emulator cache
         if: always() && steps.emulator-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
