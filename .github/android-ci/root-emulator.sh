@@ -24,7 +24,7 @@ CLANG="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android2
 adb push "$RUNNER_TEMP/ci-su" /data/local/tmp/v2app-ci-su
 adb shell chown 0:0 /data/local/tmp/v2app-ci-su
 adb shell chmod 755 /data/local/tmp/v2app-ci-su
-adb shell nsenter -t 1 -m /data/local/tmp/v2app-ci-su --daemon
+adb shell nsenter -t 1 -m -- /data/local/tmp/v2app-ci-su --daemon
 SU_PATH="$(adb shell 'command -v su' | tr -d '\r')"
 test -n "$SU_PATH"
 adb shell sh <<'ANDROID_ROOT'
@@ -32,10 +32,10 @@ set -eu
 su_path="$(command -v su)"
 for root_pid in 1 $(pidof zygote zygote64 usap32 usap64); do
   echo "CI root bridge namespace: pid=$root_pid $(readlink /proc/$root_pid/ns/mnt)"
-  nsenter -t "$root_pid" -m mount --bind /data/local/tmp/v2app-ci-su "$su_path"
-  nsenter -t "$root_pid" -m mount -o remount,bind,suid "$su_path"
-  nsenter -t "$root_pid" -m stat -c '%a %u:%g %d:%i %n' "$su_path"
-  test "$(nsenter -t "$root_pid" -m stat -c '%d:%i' "$su_path")" = "$(stat -c '%d:%i' /data/local/tmp/v2app-ci-su)"
+  nsenter -t "$root_pid" -m -- mount --bind /data/local/tmp/v2app-ci-su "$su_path"
+  nsenter -t "$root_pid" -m -- mount -o remount,bind,suid "$su_path"
+  nsenter -t "$root_pid" -m -- stat -c '%a %u:%g %d:%i %n' "$su_path"
+  test "$(nsenter -t "$root_pid" -m -- stat -c '%d:%i' "$su_path")" = "$(stat -c '%d:%i' /data/local/tmp/v2app-ci-su)"
 done
 ANDROID_ROOT
 test "$(adb shell "su -c 'id -u'" | tr -d '\r')" = 0

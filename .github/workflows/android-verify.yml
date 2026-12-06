@@ -416,14 +416,22 @@ jobs:
             V2rayNG/app/build
           key: android-instrumentation-${{ runner.os }}-${{ github.sha }}
 
+      - name: Ensure measured space before restoring emulator images
+        if: inputs.scope == 'runtime' || inputs.scope == 'full'
+        run: |
+          mkdir -p "$HOME/.android/avd"
+          bash .github/android-ci/emulator-storage.sh
+
       - name: Preserve root-capable emulator state
         if: inputs.scope == 'runtime' || inputs.scope == 'full'
-        uses: actions/cache@v6
+        id: emulator-cache
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.android/avd
             ~/.android/adb*
-          key: v2app-root-emulator-api35-google-x86_64-v1
+            ${{ env.ANDROID_HOME }}/system-images/android-35/google_apis/x86_64
+          key: v2app-root-emulator-api35-google-x86_64-v2
 
       - name: Rooted Android runtime acceptance
         if: inputs.scope == 'runtime' || inputs.scope == 'full'
@@ -452,6 +460,16 @@ jobs:
           timeout 10 adb logcat -d -t 2000 > "$RUNNER_TEMP/android-runtime.log" || true
           python3 .github/android-ci/test-report.py || true
           tail -n 150 "$RUNNER_TEMP/android-runtime.log"
+
+      - name: Retain created emulator even when acceptance fails
+        if: always() && (inputs.scope == 'runtime' || inputs.scope == 'full') && steps.emulator-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.android/avd
+            ~/.android/adb*
+            ${{ env.ANDROID_HOME }}/system-images/android-35/google_apis/x86_64
+          key: v2app-root-emulator-api35-google-x86_64-v2
 
       - name: Build canonical signed ARMv7 APK once
         if: inputs.scope == 'canonical'
