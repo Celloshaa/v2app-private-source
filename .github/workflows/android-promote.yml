@@ -1,0 +1,75 @@
+name: Publish retained Android APK
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: android-armv7-release-2.3.13
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Require accepted canonical artifact
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const {data: run} = await github.rest.actions.getWorkflowRun({...context.repo, run_id: 47674994307});
+            const {data: artifact} = await github.rest.actions.getArtifact({...context.repo, artifact_id: 15998027976});
+            if (run.conclusion !== 'success' || run.head_sha !== 'b2021647980eca716ca2e28f7cb2fa022f314e8a' ||
+                artifact.workflow_run.id !== run.id || artifact.expired)
+              throw new Error('Accepted retained canonical artifact required');
+
+      - name: Retrieve exact retained bytes without rebuilding
+        uses: actions/download-artifact@v5
+        with:
+          artifact-ids: '15998027976'
+          run-id: '47674994307'
+          github-token: ${{ github.token }}
+          path: retained
+
+      - name: Publish only the installable APK
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const fs = require('fs');
+            const proof = JSON.parse(fs.readFileSync('retained/provenance.json', 'utf8'));
+            const sha = 'b2021647980eca716ca2e28f7cb2fa022f314e8a';
+            if (proof.source_sha !== sha || proof.build_run_id !== 47674994307 ||
+                proof.apk_sha256 !== 'b66e48ac4638e58cfc866fb271352e5eaeb5406244b841f782e6304b984f3cb9')
+              throw new Error('Canonical provenance mismatch');
+            const tag = 'android-2.3.13-v2-armv7';
+            let release;
+            try {
+              ({data: release} = await github.rest.repos.getReleaseByTag({...context.repo, tag}));
+            } catch (error) {
+              if (error.status !== 404) throw error;
+              ({data: release} = await github.rest.repos.createRelease({...context.repo,
+                tag_name: tag, target_commitish: sha, name: 'V2App 2.3.13 — Android ARMv7', draft: true,
+                body: 'Download V2App-v2-android-armeabi-v7a.apk below and install it directly.\n\n'+
+                  'Exact retained canonical APK; no rebuild or repackaging.\n\nSource: '+sha+
+                  '\nSHA-256: '+proof.apk_sha256+
+                  '\nVerification: https://github.com/'+context.repo.owner+'/'+context.repo.repo+'/actions/runs/47674267954'+
+                  '\nCanonical build: https://github.com/'+context.repo.owner+'/'+context.repo.repo+'/actions/runs/47674994307'+
+                  '\nCanonical artifact ID: 15998027976'+
+                  '\n\nHosted rooted integration and ARM native/package checks passed. Physical handset/Magisk, owner network endpoints and spoken TalkBack require device acceptance. Private Windows seed data was unavailable.'}));
+            }
+            const name = 'V2App-v2-android-armeabi-v7a.apk';
+            const {data: assets} = await github.rest.repos.listReleaseAssets({...context.repo, release_id: release.id});
+            if (assets.some(a => a.name !== name)) throw new Error('Release must contain only the installable APK');
+            let asset = assets.find(a => a.name === name);
+            if (!asset) {
+              ({data: asset} = await github.rest.repos.uploadReleaseAsset({...context.repo,
+                release_id: release.id, name, data: fs.readFileSync('retained/'+name),
+                headers: {'content-type': 'application/vnd.android.package-archive'}}));
+            }
+            if (asset.state !== 'uploaded') throw new Error('APK upload incomplete');
+            await github.rest.repos.updateRelease({...context.repo, release_id: release.id, draft: false});
+            core.info(JSON.stringify({release_id: release.id, asset_id: asset.id, url: asset.browser_download_url,
+              source_sha: sha, apk_sha256: proof.apk_sha256}));
+            await core.summary.addLink('Download installable APK', asset.browser_download_url).write();
