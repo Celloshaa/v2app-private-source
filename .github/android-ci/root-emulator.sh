@@ -5,8 +5,10 @@ adb() { timeout --kill-after=5s 20s "$ADB_BIN" "$@"; }
 runtime_diagnostics() {
   result=$?
   if [ "$result" -ne 0 ]; then
+    find "$GITHUB_WORKSPACE/V2rayNG/app/build/outputs/androidTest-results/connected" -type f -name '*.xml' -exec cat {} + 2>/dev/null | tail -c 20000 || true
+    adb logcat -d -b crash || true
     adb logcat -d -t 1500 > "$RUNNER_TEMP/android-runtime.log" || true
-    tail -n 120 "$RUNNER_TEMP/android-runtime.log"
+    grep -E -A 15 'AndroidRuntime|TestRunner|Instrumentation|com\.v2ray\.ang|FATAL EXCEPTION' "$RUNNER_TEMP/android-runtime.log" | tail -n 160 || true
   fi
   exit "$result"
 }
