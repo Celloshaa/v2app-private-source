@@ -28,6 +28,33 @@ Local work is limited to:
 
 Use GitHub Actions for all compile/build/test/native/emulator/package/release evidence. Preserve useful caches. Do not spend server resources on project execution.
 
+### 2.1 Mandatory agile / CI-efficiency cadence
+
+Optimize for fast delivery and minimum sufficient evidence. Oververification is a defect.
+
+Use this iteration loop:
+inspect -> implement a coherent bounded batch -> cheap source/diff sanitation -> one smallest invalidated GitHub gate -> fix only demonstrated failures -> rerun only that failed/invalidated scope.
+
+Mandatory rules:
+- Do not build or test after every file edit, commit, subtask or small change.
+- Group related changes that invalidate the same verification boundary, then run that gate once for the batch.
+- Before dispatching CI, state which trust boundary the change invalidated. If an existing green run still proves an unaffected boundary, reuse it.
+- Reuse run 46866701321 evidence for unchanged SlipNet/Zapret/cross-process/package behavior. Do not reconfirm it merely because development resumed.
+- During Phase 2 iteration, prefer focused contract/unit checks. Do not run assembleFdroidRelease unless the change can affect compilation, resources, manifest, native/package contents, Gradle/workflow packaging, or a final candidate boundary.
+- Do not run the rooted emulator matrix for every Phase 2 edit. Run it when behavior crossing Android process/root/network/runtime boundaries is ready enough to test, and again only if a later change invalidates that evidence.
+- Do not run universal/arm64 delivery builds. Build non-ARMv7 ABIs only when a hosted emulator or a distinct CI proof genuinely requires them.
+- If a hosted gate fails, inspect its exact job/log evidence, patch the demonstrated cause, and rerun only the failed gate or directly dependent scope. Never restart the whole pipeline by default.
+- Never dispatch a duplicate workflow while an equivalent run for the same SHA/scope is already running or already green.
+- Preserve Gradle/native/dependency/emulator caches. Never clean caches or intermediates speculatively.
+- Do not repeatedly re-audit Windows authority or already-mapped source unless the current implementation exposes an ambiguity that affects a decision.
+- Do not add extra tests that prove the same property at the same trust boundary. Every retained gate must prove a distinct necessary property.
+- Once all Phase 2 source is stable, freeze the SHA and run exactly one full hosted verification matrix for that candidate.
+- After that exact-SHA full matrix is green, build the canonical armeabi-v7a APK exactly once. The build consumes the verification evidence; it must not rerun the full verification suite.
+- Reuse the same accepted APK bytes for artifact retention/release/provenance. Do not rebuild, repackage or reverify unchanged bytes.
+- If a source change occurs after the canonical build, invalidate only the evidence/artifact actually affected and repeat the minimum necessary downstream path.
+
+The objective is not maximum test count. The objective is the fastest path to a trustworthy final ARMv7 APK with no redundant CI, builds, polling, audits or artifact churn.
+
 ## 3. Windows v2 behavioral authority
 
 When behavior differs, use this order:
