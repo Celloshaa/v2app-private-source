@@ -7,6 +7,8 @@ and scope=canonical with verification_run_id set to that exact-SHA green full ru
 Use runtime_filter=class#method to repeat only a demonstrated failed runtime scope,
 or runtime_exclude=class#method to retain green evidence while exercising the remaining cases.
 The full gate requires passing XML outcomes for all seven lifecycle/UI cases.
+Assembled instrumentation runs through Android's am instrument protocol; exact
+class/exclusion lists bypass the pinned AGP runner-argument comma truncation.
 Canonical consumes the evidence and never invokes the test suite. Its sole delivery
 ABI is armeabi-v7a. The signed release APK is retained with source/build/proof IDs,
 APK SHA-256, native hashes and signing certificate details. An existing successful

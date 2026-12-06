@@ -99,6 +99,12 @@ static int daemon_main(void) {
 
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "--daemon")) return daemon_main();
+    if (argc == 2 && !strcmp(argv[1], "--probe-app")) {
+        if (setgid(10000) || setuid(10000)) return 77;
+        execl("/system/xbin/su", "su", "-c",
+            "test $(id -u) = 0 && test -c /dev/net/tun && iptables -t mangle -L >/dev/null && echo app-root-capabilities-ok", (char *)0);
+        perror("ci app su exec"); return 71;
+    }
     if (argc != 3 || strcmp(argv[1], "-c")) return 64;
     size_t size = strlen(argv[2]);
     if (!size || size > 65536) return 64;

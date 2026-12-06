@@ -309,7 +309,7 @@ class RootedParityIntegrationTest {
     private fun requireAppRoot() {
         if (RootManager.isRootAvailable(forceRefresh = true)) return
         val pid = android.os.Process.myPid()
-        val command = "su -c 'setenforce 0; nsenter -t $pid -m -- mount --bind /data/local/tmp/v2app-ci-su /system/xbin/su; nsenter -t $pid -m -- ls -ldZ /system/xbin /system/xbin/su; getenforce'"
+        val command = "/system/bin/sh -c 'ls -ldZ /system/xbin /system/xbin/su; getenforce; cat /proc/$pid/status'"
         val shell = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command).use {
             android.os.ParcelFileDescriptor.AutoCloseInputStream(it).bufferedReader().readText()
         }

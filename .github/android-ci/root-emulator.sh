@@ -30,16 +30,22 @@ test -n "$SU_PATH"
 adb shell sh <<'ANDROID_ROOT'
 set -eu
 su_path="$(command -v su)"
+su_dir="${su_path%/*}"
+ls -ldZ "$su_dir" "$su_path"
+mkdir -p /data/local/tmp/v2app-ci-xbin
+cp -a "$su_dir/." /data/local/tmp/v2app-ci-xbin/
+cp /data/local/tmp/v2app-ci-su /data/local/tmp/v2app-ci-xbin/su
+chmod 755 /data/local/tmp/v2app-ci-xbin /data/local/tmp/v2app-ci-xbin/su
 for root_pid in 1 $(pidof zygote zygote64 usap32 usap64); do
   echo "CI root bridge namespace: pid=$root_pid $(readlink /proc/$root_pid/ns/mnt)"
-  nsenter -t "$root_pid" -m -- mount --bind /data/local/tmp/v2app-ci-su "$su_path"
-  nsenter -t "$root_pid" -m -- mount -o remount,bind,suid "$su_path"
+  nsenter -t "$root_pid" -m -- mount --bind /data/local/tmp/v2app-ci-xbin "$su_dir"
   nsenter -t "$root_pid" -m -- stat -c '%a %u:%g %d:%i %n' "$su_path"
-  test "$(nsenter -t "$root_pid" -m -- stat -c '%d:%i' "$su_path")" = "$(stat -c '%d:%i' /data/local/tmp/v2app-ci-su)"
+  test "$(nsenter -t "$root_pid" -m -- stat -c '%d:%i' "$su_path")" = "$(stat -c '%d:%i' /data/local/tmp/v2app-ci-xbin/su)"
 done
 ANDROID_ROOT
 test "$(adb shell "su -c 'id -u'" | tr -d '\r')" = 0
 adb shell "su -c 'id; test -c /dev/net/tun; iptables -t mangle -L >/dev/null'"
+adb shell /data/local/tmp/v2app-ci-su --probe-app | grep -Fx app-root-capabilities-ok
 # Real local SSH transport for the packaged SlipNet CLI (disposable credentials).
 echo 'Runtime boundary: owned SSH fixture'
 sudo apt-get install -y openssh-server
@@ -67,15 +73,12 @@ for ci_package in com.v2ray.ang.fdroid.test com.v2ray.ang.fdroid; do
 done
 timeout --kill-after=5s 11m "$ADB_BIN" logcat -v threadtime -s com.v2ray.ang.fdroid:V GoLog:V TestRunner:V AndroidRuntime:E > "$RUNNER_TEMP/app-runtime.log" &
 app_log_pid=$!
-runner_args=()
-if [ -n "${ANDROID_TEST_FILTER:-}" ]; then
-  runner_args+=("-Pandroid.testInstrumentationRunnerArguments.class=$ANDROID_TEST_FILTER")
-fi
-if [ -n "${ANDROID_TEST_EXCLUDE:-}" ]; then
-  runner_args+=("-Pandroid.testInstrumentationRunnerArguments.notClass=$ANDROID_TEST_EXCLUDE")
-fi
-timeout --signal=INT --kill-after=20s 10m ./gradlew --build-cache -PABI_FILTERS=x86_64 connectedFdroidDebugAndroidTest \
-  -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true "${runner_args[@]}"
+APK="$(find app/build/outputs/apk/fdroid/debug -name '*x86_64*.apk' -print -quit)"
+TEST_APK="$(find app/build/outputs/apk/androidTest/fdroid/debug -name '*.apk' -print -quit)"
+test -n "$APK" && test -n "$TEST_APK"
+adb install -r -g "$APK"
+adb install -r -g "$TEST_APK"
+timeout --signal=INT --kill-after=20s 10m python3 "$GITHUB_WORKSPACE/.github/android-ci/run-instrumentation.py"
 python3 "$GITHUB_WORKSPACE/.github/android-ci/test-report.py"
 
 # Exercise replacement/upgrade installation using the same signed debug bytes.

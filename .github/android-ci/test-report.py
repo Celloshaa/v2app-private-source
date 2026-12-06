@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-reports = Path(os.environ["GITHUB_WORKSPACE"]) / "V2rayNG/app/build/outputs/androidTest-results/connected"
+reports = Path(os.environ["GITHUB_WORKSPACE"]) / "V2rayNG/app/build/outputs/androidTest-results/connected/ci-runner"
 outcomes = {}
 for path in sorted(reports.rglob("*.xml")):
     try:

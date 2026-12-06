@@ -38,8 +38,7 @@ class ConnectionLabUiIntegrationTest {
                     .performTextReplacement(JsonUtil.toJson(definition))
                 // Keep IME visible while traversing to and activating the final form action.
                 compose.onNodeWithText("Save profile").performScrollTo()
-                // A real hardware key switches Android out of touch input mode first.
-                compose.onRoot().performKeyInput { pressKey(Key.Tab) }
+                InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
                 compose.onNodeWithText("Save profile")
                     .performSemanticsAction(SemanticsActions.RequestFocus) { it() }
                 compose.onNodeWithText("Save profile").assertIsFocused()
@@ -56,7 +55,7 @@ class ConnectionLabUiIntegrationTest {
                 // D-pad activation reaches the same strategy Button action as touch.
                 val builtin = requireNotNull(Zapret2ProfileManager.find(Zapret2ProfileManager.TLS_GENERIC_ID))
                 compose.onNodeWithText(builtin.name).performScrollTo()
-                compose.onRoot().performKeyInput { pressKey(Key.Tab) }
+                InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
                 compose.onNodeWithText(builtin.name)
                     .performSemanticsAction(SemanticsActions.RequestFocus) { it() }
                 compose.onNodeWithText(builtin.name).assertIsFocused()
