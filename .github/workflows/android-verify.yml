@@ -341,7 +341,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: gradle
+
+      - name: Preserve Gradle dependency and task caches even after failed acceptance
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-cleanup: never
 
       - name: Initialize hosted Gradle environment
         shell: bash
@@ -422,6 +426,7 @@ jobs:
         timeout-minutes: 12
         env:
           ANDROID_TEST_FILTER: ${{ inputs.scope == 'full' && 'com.v2ray.ang.bypass.RootedParityIntegrationTest,com.v2ray.ang.bypass.ConnectionLabUiIntegrationTest' || inputs.runtime_filter }}
+          RUN_UPGRADE_ACCEPTANCE: ${{ inputs.scope == 'full' }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -439,7 +444,7 @@ jobs:
         if: failure() && (inputs.scope == 'runtime' || inputs.scope == 'full')
         run: |
           timeout 10 adb logcat -d -t 2000 > "$RUNNER_TEMP/android-runtime.log" || true
-          find V2rayNG/app/build/outputs/androidTest-results/connected -type f -name '*.xml' -exec cat {} + 2>/dev/null | tail -c 20000 || true
+          python3 .github/android-ci/test-report.py || true
           tail -n 150 "$RUNNER_TEMP/android-runtime.log"
 
       - name: Build canonical signed ARMv7 APK once

@@ -37,7 +37,9 @@ import java.util.Base64
 import org.junit.runner.RunWith
 import java.io.Closeable
 import java.net.ServerSocket
+import java.net.Socket
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Real app/daemon/tasks/root boundaries. Network acceptance uses an owned HTTP fixture. */
 @RunWith(AndroidJUnit4::class)
@@ -261,8 +263,10 @@ class RootedParityIntegrationTest {
             override fun onEmitStatus(code: Long, status: String?): Long = 0
         })
         HttpFixture().use { http ->
+            http.assertHealthy()
+            MmkvManager.encodeSettings(AppConfig.PREF_LOGLEVEL, "debug")
             val uuid = "22222222-2222-2222-2222-222222222222"
-            controller.startLoop("""{"log":{"loglevel":"warning"},"inbounds":[{"listen":"127.0.0.1","port":19091,"protocol":"vless","settings":{"clients":[{"id":"$uuid"}],"decryption":"none"},"streamSettings":{"network":"ws","wsSettings":{"path":"/ci","host":"front.example.com"}}}],"outbounds":[{"protocol":"freedom"}]}""", 0)
+            controller.startLoop("""{"log":{"loglevel":"debug"},"inbounds":[{"listen":"127.0.0.1","port":19091,"protocol":"vless","settings":{"clients":[{"id":"$uuid"}],"decryption":"none"},"streamSettings":{"network":"ws","wsSettings":{"path":"/ci","host":"front.example.com"}}}],"outbounds":[{"protocol":"freedom"}]}""", 0)
             val id = "ci-domain"
             val node = ProfileItem.create(EConfigType.VLESS).apply {
                 server = "127.0.0.1"; serverPort = "19091"; password = uuid
@@ -272,7 +276,7 @@ class RootedParityIntegrationTest {
             MmkvManager.encodeSettings(AppConfig.PREF_DELAY_TEST_URL, "http://127.0.0.1:${http.port}/generate_204")
             try {
                 val result = smartTest(id, ConnectionStrategyManager.currentDirectStrategyId(), DomainCandidateField.HOST.name, "front.example.com")
-                assertEquals("Domain probe ${result.stage}: ${result.evidence} ${result.reason}", ConnectionTestStatus.PASS, result.status)
+                assertEquals("Domain probe ${result.stage}: ${result.evidence} ${result.reason}; HTTP accepted=${http.accepted.get()} completed=${http.completed.get()}", ConnectionTestStatus.PASS, result.status)
                 assertTrue(DomainCandidateResolver.apply(id, DomainCandidateField.HOST, "front.example.com"))
                 assertEquals("front.example.com", MmkvManager.decodeServerConfig(id)?.host)
                 MmkvManager.encodeServerConfig(id, node.copy(path = "/new-user-edit"))
@@ -318,16 +322,27 @@ class RootedParityIntegrationTest {
         private val server = ServerSocket(0)
         private val executor = Executors.newCachedThreadPool()
         val port: Int get() = server.localPort
+        val accepted = AtomicInteger()
+        val completed = AtomicInteger()
+        fun assertHealthy() {
+            Socket("127.0.0.1", port).use { socket ->
+                socket.soTimeout = 2000
+                socket.getOutputStream().write("GET /generate_204 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n".toByteArray())
+                assertEquals("HTTP fixture", "HTTP/1.1 204 No Content", socket.getInputStream().bufferedReader().readLine())
+            }
+        }
         init {
             executor.execute {
                 while (!server.isClosed) {
                     val socket = runCatching { server.accept() }.getOrNull() ?: break
+                    accepted.incrementAndGet()
                     executor.execute {
                         socket.use {
                             it.soTimeout = 5000
                             val reader = it.getInputStream().bufferedReader()
                             while (!reader.readLine().isNullOrEmpty()) { /* drain HTTP request */ }
                             it.getOutputStream().write("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+                            completed.incrementAndGet()
                         }
                     }
                 }

@@ -6,7 +6,7 @@ runtime_diagnostics() {
   result=$?
   if [ -n "${app_log_pid:-}" ]; then kill "$app_log_pid" 2>/dev/null || true; fi
   if [ "$result" -ne 0 ]; then
-    find "$GITHUB_WORKSPACE/V2rayNG/app/build/outputs/androidTest-results/connected" -type f -name '*.xml' -exec cat {} + 2>/dev/null | tail -c 20000 || true
+    python3 "$GITHUB_WORKSPACE/.github/android-ci/test-report.py" || true
     adb logcat -d -b crash || true
     tail -n 160 "$RUNNER_TEMP/app-runtime.log" 2>/dev/null || true
   fi
@@ -50,15 +50,18 @@ sudo /usr/sbin/sshd -f "$RUNNER_TEMP/v2app-sshd.conf"
 adb reverse tcp:22222 tcp:22222
 cd V2rayNG
 echo 'Runtime boundary: Android instrumentation'
-timeout --kill-after=5s 11m "$ADB_BIN" logcat -v threadtime -s com.v2ray.ang.fdroid:V TestRunner:V AndroidRuntime:E > "$RUNNER_TEMP/app-runtime.log" &
+timeout --kill-after=5s 11m "$ADB_BIN" logcat -v threadtime -s com.v2ray.ang.fdroid:V GoLog:V TestRunner:V AndroidRuntime:E > "$RUNNER_TEMP/app-runtime.log" &
 app_log_pid=$!
 timeout --signal=INT --kill-after=20s 10m ./gradlew --build-cache -PABI_FILTERS=x86_64 connectedFdroidDebugAndroidTest \
+  -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true \
   "-Pandroid.testInstrumentationRunnerArguments.class=${ANDROID_TEST_FILTER:-com.v2ray.ang.bypass.RootedParityIntegrationTest,com.v2ray.ang.bypass.ConnectionLabUiIntegrationTest}"
 
 # Exercise replacement/upgrade installation using the same signed debug bytes.
-echo 'Runtime boundary: replacement installation'
-APK="$(find app/build/outputs/apk/fdroid/debug -name '*x86_64*.apk' -print -quit)"
-test -n "$APK"
-adb install -r "$APK"
-test "$(adb shell run-as com.v2ray.ang.fdroid cat files/ci-upgrade-marker | tr -d '\r')" = v2app-data-retained
-adb shell am start -W -n com.v2ray.ang.fdroid/com.v2ray.ang.ui.main.MainActivity
+if [ "${RUN_UPGRADE_ACCEPTANCE:-false}" = true ]; then
+  echo 'Runtime boundary: replacement installation'
+  APK="$(find app/build/outputs/apk/fdroid/debug -name '*x86_64*.apk' -print -quit)"
+  test -n "$APK"
+  adb install -r "$APK"
+  test "$(adb shell run-as com.v2ray.ang.fdroid cat files/ci-upgrade-marker | tr -d '\r')" = v2app-data-retained
+  adb shell am start -W -n com.v2ray.ang.fdroid/com.v2ray.ang.ui.main.MainActivity
+fi
