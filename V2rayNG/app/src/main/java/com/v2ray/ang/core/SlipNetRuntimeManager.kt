@@ -56,6 +56,7 @@ object SlipNetRuntimeManager {
             return StartResult(false, "SlipNet runtime is not packaged for this device ABI.")
         }
 
+        RuntimeJournal.record(context, "slipnet_starting")
         return try {
             val started = ProcessBuilder(buildConnectCommand(binary.absolutePath, rawUri!!))
                 .redirectErrorStream(true)
@@ -63,7 +64,7 @@ object SlipNetRuntimeManager {
                 .start()
             process = started
             unexpectedExitCallback = onUnexpectedExit
-            collectOutput(started)
+            collectOutput(started, context)
 
             if (!waitForSocksReady(started, START_TIMEOUT_MS)) {
                 val evidence = recentLog().takeIf { it.isNotBlank() }
@@ -74,6 +75,7 @@ object SlipNetRuntimeManager {
                         ?: "SlipNet SOCKS endpoint did not become ready."
                 )
             } else {
+                RuntimeJournal.record(context, "slipnet_ready")
                 StartResult(true)
             }
         } catch (e: Exception) {
@@ -235,7 +237,7 @@ object SlipNetRuntimeManager {
         }
     }.getOrDefault(false)
 
-    private fun collectOutput(started: Process) {
+    private fun collectOutput(started: Process, context: Context) {
         Thread {
             started.inputStream.bufferedReader().useLines { lines ->
                 lines.forEach { appendLog(sanitize(it)) }
@@ -250,6 +252,7 @@ object SlipNetRuntimeManager {
                 }
             }
             if (callback != null) {
+                RuntimeJournal.record(context, "slipnet_exit")
                 LogUtil.e(AppConfig.TAG, "SlipNet process exited unexpectedly")
                 callback.invoke()
             }

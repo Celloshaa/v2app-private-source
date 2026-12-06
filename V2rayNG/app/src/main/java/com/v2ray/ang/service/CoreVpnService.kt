@@ -76,6 +76,10 @@ class CoreVpnService : VpnService(), ServiceControl {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         NotificationManager.ensureForeground()
+        // Equivalent starts retain the owned descriptor/HEV worker and accepted route.
+        if (::mInterface.isInitialized && CoreServiceManager.isRunning()) {
+            return START_STICKY
+        }
         // Always-on VPN restarts from OS deliver intent.action == SERVICE_INTERFACE or null intent.
         // Reset any stuck start lock left by a killed process to allow setupVpnService() to run.
         val isSystemVpnStart = intent == null || intent.action == SERVICE_INTERFACE

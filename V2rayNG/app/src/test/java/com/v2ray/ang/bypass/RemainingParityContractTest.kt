@@ -62,6 +62,18 @@ class RemainingParityContractTest {
         assertFalse(guard.owns(second))
     }
 
+    @Test fun acceptedPublicationAndStopShareOneOwnershipBoundary() {
+        val guard = RouteSwitchGuard()
+        val token = guard.begin()
+        var published = false
+        guard.invalidate()
+        assertFalse(guard.publishIfOwned(token) { published = true })
+        assertFalse(published)
+        val current = guard.begin()
+        assertTrue(guard.publishIfOwned(current) { published = true })
+        assertTrue(published)
+    }
+
     @Test fun customDefinitionsUseSameStrictNativePolicyAsBuiltIns() {
         val profile = requireNotNull(Zapret2ProfileManager.find(Zapret2ProfileManager.TLS_GENERIC_ID)).copy(id = "custom:zapret2:test", name = "Custom")
         assertTrue(Zapret2ProfileManager.validate(profile).success)

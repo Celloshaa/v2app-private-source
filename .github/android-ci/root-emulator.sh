@@ -35,4 +35,11 @@ sudo /usr/sbin/sshd -f "$RUNNER_TEMP/v2app-sshd.conf"
 adb reverse tcp:22222 tcp:22222
 cd V2rayNG
 ./gradlew --build-cache -PABI_FILTERS=x86_64 connectedFdroidDebugAndroidTest \
-  -Pandroid.testInstrumentationRunnerArguments.class=com.v2ray.ang.bypass.RootedParityIntegrationTest,com.v2ray.ang.bypass.ConnectionLabUiIntegrationTest
+  "-Pandroid.testInstrumentationRunnerArguments.class=${ANDROID_TEST_FILTER:-com.v2ray.ang.bypass.RootedParityIntegrationTest,com.v2ray.ang.bypass.ConnectionLabUiIntegrationTest}"
+
+# Exercise replacement/upgrade installation using the same signed debug bytes.
+APK="$(find app/build/outputs/apk/fdroid/debug -name '*x86_64*.apk' -print -quit)"
+test -n "$APK"
+adb install -r "$APK"
+test "$(adb shell run-as com.v2ray.ang.fdroid cat files/ci-upgrade-marker | tr -d '\r')" = v2app-data-retained
+adb shell am start -W -n com.v2ray.ang.fdroid/com.v2ray.ang.ui.main.MainActivity

@@ -9,6 +9,10 @@ on:
         type: choice
         options: [contracts, runtime, full, canonical]
         default: contracts
+      runtime_filter:
+        description: Optional AndroidJUnitRunner class or class#method for a failed runtime scope
+        type: string
+        default: ''
       verification_run_id:
         description: Exact-SHA successful full verification run (canonical only)
         type: string
@@ -387,6 +391,8 @@ jobs:
 
       - name: Rooted Android runtime acceptance
         if: inputs.scope == 'runtime' || inputs.scope == 'full'
+        env:
+          ANDROID_TEST_FILTER: ${{ inputs.scope == 'full' && 'com.v2ray.ang.bypass.RootedParityIntegrationTest,com.v2ray.ang.bypass.ConnectionLabUiIntegrationTest' || inputs.runtime_filter }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35

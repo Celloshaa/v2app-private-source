@@ -25,6 +25,8 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.Before
+import org.junit.After
+import java.io.File
 import com.v2ray.ang.dto.TestServiceMessage
 import com.v2ray.ang.dto.entities.RulesetItem
 import com.v2ray.ang.core.CoreNativeManager
@@ -43,6 +45,8 @@ class RootedParityIntegrationTest {
     private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Before fun configureDeterministicRouting() {
+        File(context.filesDir, "v2app-runtime-events.jsonl").delete()
+        ConnectionRouteState.clearLive()
         MmkvManager.encodeRoutingRulesets(mutableListOf(RulesetItem(id = "ci-disabled", enabled = false)))
         MmkvManager.encodeSettings(AppConfig.PREF_MODE, "PROXY")
         MmkvManager.encodeSettings(AppConfig.PREF_ROOT_MODE_ENABLE, true)
@@ -51,6 +55,12 @@ class RootedParityIntegrationTest {
         MmkvManager.encodeSettings(AppConfig.PREF_LOCAL_DNS_ENABLED, false)
         MmkvManager.encodeSettings(AppConfig.PREF_IPV6_ENABLED, false)
     }
+
+    @After fun retainUpgradeMarker() {
+        File(context.filesDir, "ci-upgrade-marker").writeText("v2app-data-retained")
+    }
+
+    private fun journal(): String = File(context.filesDir, "v2app-runtime-events.jsonl").takeIf { it.isFile }?.readText().orEmpty()
 
     @Test fun rootedLifecycleRollbackAndCleanup() {
         assertTrue("Actual app su uid must be 0", RootManager.isRootAvailable(forceRefresh = true))
@@ -74,6 +84,7 @@ class RootedParityIntegrationTest {
                 assertEquals(good, ConnectionRouteState.currentRoute()?.nodeId)
                 assertTrue(root("iptables -t mangle -S ${AppConfig.ROOT_IPTABLES_CHAIN}").success)
 
+                assertTrue(root("iptables -t mangle -N V2APP_CI_EXTERNAL; iptables -t mangle -A V2APP_CI_EXTERNAL -j RETURN").success)
                 val before = requireNotNull(ConnectionRouteState.currentRoute())
                 val rejected = CountDownLatch(1)
                 val receiver = object : BroadcastReceiver() {
@@ -99,6 +110,33 @@ class RootedParityIntegrationTest {
                 MmkvManager.setSelectServer(good)
                 LauncherManager.restartService(context)
                 await("accepted restart") { ConnectionRouteState.currentRoute()?.nodeId == good }
+                val handoversBefore = journal().split("switching").size
+                assertTrue(root("svc wifi disable; sleep 2; svc wifi enable").success)
+                await("network handover reload", 45_000) { journal().split("switching").size > handoversBefore }
+                await("route after handover") { ConnectionRouteState.currentRoute()?.nodeId == good }
+
+                // A crash during a switch must retain the previous accepted runtime identity.
+                MmkvManager.setSelectServer(bad)
+                val daemonPid = root("pidof ${context.packageName}:daemon").output.trim().toInt()
+                assertTrue(root("kill -9 $daemonPid").success)
+                await("durable crash rollback", 45_000) { journal().contains("crash_rollback_accepted") }
+                await("root recovery after daemon death") { root("ip link show ${AppConfig.ROOT_TUN_NAME}").success }
+                assertEquals(before, ConnectionRouteState.currentRoute())
+                assertTrue(root("iptables -t mangle -S V2APP_CI_EXTERNAL").success)
+
+                // Stop wins while a candidate is waiting for egress; no stale rollback.
+                val slow = "ci-inflight"
+                MmkvManager.encodeServerConfig(slow, ProfileItem.create(EConfigType.CUSTOM))
+                MmkvManager.encodeServerRaw(slow, """{"inbounds":[{"listen":"127.0.0.1","port":10809,"protocol":"socks","settings":{"auth":"noauth"}}],"outbounds":[{"protocol":"blackhole"}]}""")
+                MmkvManager.setSelectServer(slow)
+                LauncherManager.restartService(context)
+                await("candidate in flight") { ConnectionRouteState.currentRoute() == null }
+                LauncherManager.stopService(context)
+                await("cancelled route TUN cleanup") { !root("ip link show ${AppConfig.ROOT_TUN_NAME}").success }
+                await("cancelled candidate relinquished ownership", 45_000) { journal().contains("superseded") }
+                assertNull(ConnectionRouteState.currentRoute())
+                assertTrue(root("iptables -t mangle -S V2APP_CI_EXTERNAL").success)
+                assertFalse(File(context.filesDir, "v2app-accepted-route.json").exists())
             } finally {
                 LauncherManager.stopService(context)
                 await("route cleared") { ConnectionRouteState.currentRoute() == null }
@@ -106,6 +144,45 @@ class RootedParityIntegrationTest {
                 assertFalse(root("iptables -t mangle -S ${AppConfig.ROOT_IPTABLES_CHAIN}").success)
                 assertFalse(root("ip rule show").output.contains("lookup ${AppConfig.ROOT_ROUTE_TABLE}"))
                 LauncherManager.stopService(context)
+                root("svc wifi enable; iptables -t mangle -F V2APP_CI_EXTERNAL; iptables -t mangle -X V2APP_CI_EXTERNAL")
+            }
+        }
+    }
+
+    @Test fun sharedProxyAndVpnSwitchStopContracts() {
+        HttpFixture().use { http ->
+            val good = "ci-shared-good"
+            val bad = "ci-shared-bad"
+            MmkvManager.encodeServerConfig(good, ProfileItem.create(EConfigType.CUSTOM))
+            MmkvManager.encodeServerConfig(bad, ProfileItem.create(EConfigType.CUSTOM))
+            MmkvManager.encodeServerRaw(good, """{"inbounds":[{"listen":"127.0.0.1","port":10809,"protocol":"socks","settings":{"auth":"noauth","udp":true}}],"outbounds":[{"tag":"proxy","protocol":"freedom"}]}""")
+            MmkvManager.encodeServerRaw(bad, """{"outbounds":[{"protocol":"not-a-protocol"}]}""")
+            MmkvManager.encodeSettings(AppConfig.PREF_DELAY_TEST_URL, "http://127.0.0.1:${http.port}/generate_204")
+            MmkvManager.encodeSettings(AppConfig.PREF_ROOT_MODE_ENABLE, false)
+            MmkvManager.encodeSettings(AppConfig.PREF_USE_HEV_TUNNEL, true)
+            assertTrue(root("appops set ${context.packageName} ACTIVATE_VPN allow").success)
+            for (mode in listOf("PROXY", AppConfig.VPN)) {
+                MmkvManager.encodeSettings(AppConfig.PREF_MODE, mode)
+                try {
+                    LauncherManager.startService(context, good)
+                    await("$mode cold accepted") { ConnectionRouteState.currentRoute()?.nodeId == good }
+                    val original = ConnectionRouteState.currentRoute()
+                    LauncherManager.startService(context, good)
+                    // Acknowledged in-place restart also proves equivalent start did not replace/stop its owner.
+                    val switches = journal().split("switching").size
+                    MmkvManager.setSelectServer(bad)
+                    LauncherManager.restartService(context)
+                    await("$mode switch handled") { journal().split("switching").size > switches }
+                    await("$mode previous route restored") { ConnectionRouteState.currentRoute() == original && journal().contains("rollback_accepted") }
+                    assertEquals(bad, MmkvManager.getSelectServer())
+                } finally {
+                    LauncherManager.stopService(context)
+                    await("$mode stop") { ConnectionRouteState.currentRoute() == null }
+                    await("$mode core listener closed") {
+                        runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", 10809), 100); false } }.getOrDefault(true)
+                    }
+                    LauncherManager.stopService(context)
+                }
             }
         }
     }
@@ -121,11 +198,15 @@ class RootedParityIntegrationTest {
         }
         assertTrue(ConnectionStrategyManager.getCompatibleStrategies(node).any { it.id == custom.id })
         try {
-            val start = Zapret2RuntimeManager.start(context, "ci-zapret", node, custom, ownedSourcePorts = listOf(43123), testSession = true, ownerId = "ci-zapret-owner")
+            val died = CountDownLatch(1)
+            val start = Zapret2RuntimeManager.start(context, "ci-zapret", node, custom, ownedSourcePorts = listOf(43123), testSession = true, ownerId = "ci-zapret-owner", onUnexpectedExit = { died.countDown() })
             assertTrue("Native nfqws2 startup: ${start.message}", start.success)
             assertTrue(Zapret2RuntimeManager.ownsRoute("ci-zapret", custom.id))
             Zapret2RuntimeManager.stop(context, "different-owner")
             assertTrue(Zapret2RuntimeManager.ownsRoute("ci-zapret", custom.id))
+            assertTrue(root("pidof libzapret2_nfqws.so | xargs kill -9").success)
+            assertTrue("worker death callback", died.await(10, TimeUnit.SECONDS))
+            assertFalse(Zapret2RuntimeManager.ownsRoute("ci-zapret", custom.id))
         } finally {
             Zapret2RuntimeManager.stop(context, "ci-zapret-owner")
             assertFalse(Zapret2RuntimeManager.ownsRoute("ci-zapret", custom.id))

@@ -4,6 +4,7 @@ Android delivery boundaries
 Use android-verify.yml with scope=contracts for changed JVM contracts, scope=runtime
 for rooted lifecycle and UI iteration, scope=full once after source/version freeze,
 and scope=canonical with verification_run_id set to that exact-SHA green full run.
+Use runtime_filter=class#method to repeat only a demonstrated failed runtime scope.
 Canonical consumes the evidence and never invokes the test suite. Its sole delivery
 ABI is armeabi-v7a. The signed release APK is retained with source/build/proof IDs,
 APK SHA-256, native hashes and signing certificate details. An existing successful
@@ -15,6 +16,10 @@ Root is asserted from the application as well as adb. The bridge and disposable 
 credentials are CI fixtures only and are excluded from the delivery package.
 The real pinned SlipNet CLI uses an SSH fixture for readiness, egress, supervision
 and native worker-death tests. No owner credentials are required or logged.
+The shared lifecycle tests cover root, proxy and VPN start/restart/rollback/stop.
+The accepted runtime snapshot is written with AtomicFile for interrupted-switch
+recovery. Structured lifecycle events use a bounded, fsynced journal under a shared
+file lock; raw configurations, URIs and exception text are excluded from that journal.
 
 The ARMv7 boundary checks ELF32/ARM and the Android loader/dependencies of staged
 payloads and the pinned Xray AAR, and executes the ARMv7 SlipNet CLI through QEMU.
