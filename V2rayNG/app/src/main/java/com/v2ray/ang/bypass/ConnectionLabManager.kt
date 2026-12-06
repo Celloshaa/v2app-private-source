@@ -38,6 +38,11 @@ object ConnectionLabManager {
                 ConnectionLabResult(nodeId, strategyId, ConnectionTestStatus.FAIL, "prepare", "Strategy is not compatible with this node."),
             )
 
+        if (compatible.isDirect && ConnectionRouteState.currentRoute()?.requiresZapret2 == true) {
+            return@withContext limitation(nodeId, strategyId, startedAt,
+                "A live packet-filter route cannot be isolated from a Direct measurement.")
+        }
+
         ConnectionRouteState.recordTest(
             ConnectionLabResult(nodeId, strategyId, ConnectionTestStatus.RUNNING, "prepare"),
         )

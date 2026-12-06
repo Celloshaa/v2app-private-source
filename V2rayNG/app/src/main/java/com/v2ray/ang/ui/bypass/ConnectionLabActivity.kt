@@ -1,200 +1,113 @@
 package com.v2ray.ang.ui.bypass
 
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.os.Bundle
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
-import com.v2ray.ang.AppConfig
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.R
-import com.v2ray.ang.bypass.ConnectionLabResult
-import com.v2ray.ang.bypass.ConnectionStrategyManager
-import com.v2ray.ang.bypass.ConnectionTestStatus
-import com.v2ray.ang.dto.TestServiceMessage
-import com.v2ray.ang.extension.serializable
-import com.v2ray.ang.handler.MmkvManager
-import com.v2ray.ang.helper.MessageHelper
+import com.v2ray.ang.bypass.DomainCandidateField
+import com.v2ray.ang.bypass.Zapret2ProfileDefinition
 import com.v2ray.ang.ui.base.HelperBaseComponentActivity
-import com.v2ray.ang.util.Utils
-import java.util.UUID
+import com.v2ray.ang.util.JsonUtil
 
 class ConnectionLabActivity : HelperBaseComponentActivity() {
-    private val resultState = mutableStateOf<ConnectionLabResult?>(null)
-    private val testingState = mutableStateOf(false)
-
-    @Volatile
-    private var activeRequestId: String? = null
-
-    private val serviceReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            val requestId = intent?.getStringExtra(MessageHelper.EXTRA_REQUEST_ID) ?: return
-            if (requestId != activeRequestId) return
-
-            when (intent.getIntExtra("key", 0)) {
-                AppConfig.MSG_CONNECTION_LAB_RESULT -> {
-                    resultState.value = intent.serializable<ConnectionLabResult>("content")
-                    testingState.value = false
-                    activeRequestId = null
-                }
-
-                AppConfig.MSG_CONNECTION_LAB_CANCEL -> {
-                    resultState.value = ConnectionLabResult(
-                        nodeId = this@ConnectionLabActivity.intent.getStringExtra(EXTRA_GUID).orEmpty(),
-                        strategyId = "",
-                        status = ConnectionTestStatus.CANCELLED,
-                        stage = "cancelled",
-                        reason = "Connection Lab request could not continue.",
-                    )
-                    testingState.value = false
-                    activeRequestId = null
-                }
-            }
-        }
-    }
+    private val model by lazy { ViewModelProvider(this)[ConnectionLabViewModel::class.java] }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        ContextCompat.registerReceiver(
-            this,
-            serviceReceiver,
-            IntentFilter(AppConfig.BROADCAST_ACTION_ACTIVITY),
-            Utils.receiverFlags(),
-        )
-    }
-
-    override fun onDestroy() {
-        activeRequestId?.let { requestId ->
-            MessageHelper.sendMsg2TestService(
-                this,
-                TestServiceMessage(AppConfig.MSG_CONNECTION_LAB_CANCEL),
-                requestId,
-            )
-        }
-        activeRequestId = null
-        runCatching { unregisterReceiver(serviceReceiver) }
-        super.onDestroy()
+        model.open(intent.getStringExtra(EXTRA_GUID).orEmpty())
     }
 
     @Composable
     override fun ScreenContent() {
-        val guid = remember { intent.getStringExtra(EXTRA_GUID).orEmpty() }
-        val profile = remember(guid) { MmkvManager.decodeServerConfig(guid) }
-        val result = resultState.value
-        val testing = testingState.value
-
-        if (profile == null) {
-            Column(Modifier.padding(16.dp)) {
-                Text(getString(R.string.connection_lab_missing_profile))
-            }
-            return
-        }
-
-        val strategies = remember(profile) { ConnectionStrategyManager.getCompatibleStrategies(profile) }
-        var selectedId by remember(guid, profile) {
-            mutableStateOf(ConnectionStrategyManager.getPreferredStrategyId(guid, profile))
-        }
-
-        Column(
-            modifier = Modifier
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(
-                text = getString(R.string.connection_lab_title),
-                style = MaterialTheme.typography.headlineSmall,
-            )
-            Text(
-                text = profile.remarks.ifBlank { getString(R.string.connection_lab_profile) },
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Text(getString(R.string.connection_lab_selected_hint))
-
-            strategies.forEach { strategy ->
-                val selected = strategy.id == selectedId
-                OutlinedButton(
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !testing,
-                    onClick = {
-                        if (ConnectionStrategyManager.setPreferredStrategyId(guid, profile, strategy.id)) {
-                            selectedId = ConnectionStrategyManager.getPreferredStrategyId(guid, profile)
-                            resultState.value = null
+        val state by model.state.collectAsStateWithLifecycle()
+        var manual by rememberSaveable { mutableStateOf("") }
+        var custom by rememberSaveable { mutableStateOf("") }
+        Scaffold { innerPadding ->
+            Column(Modifier.fillMaxSize().padding(innerPadding).consumeWindowInsets(innerPadding)
+                .imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(stringResource(R.string.connection_lab_title), style = MaterialTheme.typography.headlineSmall)
+                Text(state.name, style = MaterialTheme.typography.titleMedium)
+                if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                state.notice?.let { Text(stringResource(it)) }
+                Text(stringResource(R.string.connection_lab_selected_hint))
+                state.strategies.forEach { strategy ->
+                    key(strategy.id) {
+                        OutlinedButton(onClick = { model.dispatch(ConnectionLabAction.PickStrategy(strategy.id)) },
+                            enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
+                            Text((if (strategy.id == state.selectedId) "✓ " else "") + strategy.name)
                         }
-                    },
-                ) {
-                    Text((if (selected) "✓ " else "") + strategy.name)
+                    }
                 }
-            }
-
-            Spacer(Modifier.height(4.dp))
-            Button(
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !testing && selectedId.isNotBlank(),
-                onClick = {
-                    val requestId = UUID.randomUUID().toString()
-                    activeRequestId = requestId
-                    testingState.value = true
-                    resultState.value = null
-                    MessageHelper.sendMsg2TestService(
-                        this@ConnectionLabActivity,
-                        TestServiceMessage(
-                            key = AppConfig.MSG_CONNECTION_LAB_START,
-                            serverGuids = listOf(guid),
-                            strategyId = selectedId,
-                        ),
-                        requestId,
-                    )
-                },
-            ) {
-                Text(if (testing) getString(R.string.connection_lab_testing) else getString(R.string.connection_lab_smart_test))
-            }
-
-            result?.let { test ->
-                val label = when (test.status) {
-                    ConnectionTestStatus.PASS -> getString(R.string.connection_lab_pass)
-                    ConnectionTestStatus.FAIL -> getString(R.string.connection_lab_fail)
-                    ConnectionTestStatus.ISOLATION_LIMITATION -> getString(R.string.connection_lab_isolation)
-                    ConnectionTestStatus.CANCELLED -> getString(R.string.connection_lab_cancelled)
-                    ConnectionTestStatus.RUNNING -> getString(R.string.connection_lab_testing)
-                    ConnectionTestStatus.IDLE -> ""
+                Button(onClick = { model.dispatch(ConnectionLabAction.Test) }, enabled = !state.busy && state.selectedId.isNotBlank()) {
+                    Text(stringResource(R.string.connection_lab_smart_test))
                 }
-                Text(
-                    text = buildString {
-                        append(label)
-                        if (test.stage.isNotBlank()) append(" · ").append(test.stage)
-                        if (test.reason.isNotBlank()) append("\n").append(test.reason)
-                        if (test.evidence.isNotBlank()) append("\n").append(test.evidence)
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                if (state.busy) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Button(onClick = { model.dispatch(ConnectionLabAction.Cancel) }) { Text(stringResource(R.string.action_cancel)) }
+                }
+                state.result?.let { Text(stringResource(R.string.parity_test_result, it.status.name, it.stage, it.elapsedMillis)) }
+                if (state.fields.isNotEmpty()) {
+                    Text(stringResource(R.string.parity_domain_title), style = MaterialTheme.typography.titleMedium)
+                    state.fields.forEach { field ->
+                        OutlinedButton(onClick = { model.dispatch(ConnectionLabAction.PickField(field)) }, enabled = !state.busy) {
+                            val label = when (field) {
+                                DomainCandidateField.SNI -> R.string.parity_domain_sni
+                                DomainCandidateField.HOST -> R.string.parity_domain_host
+                                DomainCandidateField.GRPC_AUTHORITY -> R.string.parity_domain_grpc
+                            }
+                            Text((if (field == state.field) "✓ " else "") + stringResource(label))
+                        }
+                    }
+                    OutlinedTextField(manual, { manual = it }, label = { Text(stringResource(R.string.parity_hostname)) }, modifier = Modifier.fillMaxWidth())
+                    Button(onClick = { model.dispatch(ConnectionLabAction.Resolve(manual)) }, enabled = !state.busy && manual.isNotBlank()) {
+                        Text(stringResource(R.string.parity_verify_hostname))
+                    }
+                    state.candidates.forEach { candidate ->
+                        key(candidate) {
+                            OutlinedButton(onClick = { model.dispatch(ConnectionLabAction.Resolve(candidate)) }, enabled = !state.busy) { Text(candidate) }
+                            if (candidate in state.verifiedCandidates) {
+                                Button(onClick = { model.dispatch(ConnectionLabAction.Apply(candidate)) }, enabled = !state.busy) {
+                                    Text(stringResource(R.string.parity_apply_hostname, candidate))
+                                }
+                            }
+                        }
+                    }
+                    if (manual in state.verifiedCandidates) Button(onClick = { model.dispatch(ConnectionLabAction.Apply(manual)) }, enabled = !state.busy) {
+                        Text(stringResource(R.string.parity_apply_hostname, manual))
+                    }
+                }
+                Text(stringResource(R.string.parity_custom_title), style = MaterialTheme.typography.titleMedium)
+                state.customProfiles.forEach { profile ->
+                    key(profile.id) {
+                        Text(profile.name)
+                        OutlinedButton(onClick = { custom = JsonUtil.toJson(profile) }, enabled = !state.busy) { Text(stringResource(R.string.parity_edit)) }
+                        OutlinedButton(onClick = { model.dispatch(ConnectionLabAction.DeleteCustom(profile.id)) }, enabled = !state.busy) { Text(stringResource(R.string.parity_delete)) }
+                    }
+                }
+                OutlinedButton(onClick = { custom = customTemplate() }, enabled = !state.busy) { Text(stringResource(R.string.parity_new_profile)) }
+                OutlinedTextField(custom, { custom = it }, label = { Text(stringResource(R.string.parity_profile_json)) }, modifier = Modifier.fillMaxWidth(), minLines = 4)
+                Button(onClick = { model.dispatch(ConnectionLabAction.SaveCustom(custom)) }, enabled = !state.busy && custom.isNotBlank()) { Text(stringResource(R.string.parity_save)) }
             }
         }
     }
 
+    private fun customTemplate(): String = JsonUtil.toJson(Zapret2ProfileDefinition(
+        id = "custom:zapret2:${java.util.UUID.randomUUID()}", name = getString(R.string.parity_new_profile),
+        payload = "tls_client_hello", l7 = "tls", positions = "0,midsld", repeats = 260, ipId = "rnd"))
+
     companion object {
         const val EXTRA_GUID = "connection_lab_guid"
-
-        fun intent(context: Context, guid: String): Intent =
-            Intent(context, ConnectionLabActivity::class.java).putExtra(EXTRA_GUID, guid)
+        fun intent(context: android.content.Context, guid: String): android.content.Intent =
+            android.content.Intent(context, ConnectionLabActivity::class.java).putExtra(EXTRA_GUID, guid)
     }
 }

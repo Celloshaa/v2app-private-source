@@ -2,6 +2,7 @@ package com.v2ray.ang.core
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import com.v2ray.ang.bypass.PrivateDefaultRuntimePolicy
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.dto.V2rayConfig.OutboundBean
 import com.v2ray.ang.dto.entities.ProfileItem
@@ -36,6 +37,10 @@ object CoreOutboundBuilder {
         }
 
         outbound ?: return null
+        val earlyData = PrivateDefaultRuntimePolicy.wsEarlyData(profileItem)
+        if (earlyData > 0) {
+            outbound.streamSettings?.wsSettings = outbound.streamSettings?.wsSettings?.copy(maxEarlyData = earlyData)
+        }
         val ret = updateOutboundWithGlobalSettings(outbound)
         if (!ret) return null
         return outbound

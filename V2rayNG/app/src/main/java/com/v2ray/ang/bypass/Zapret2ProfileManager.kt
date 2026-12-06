@@ -1,5 +1,8 @@
 package com.v2ray.ang.bypass
 
+import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.util.JsonUtil
+
 /**
  * Production Zapret2 strategy authority shared by live routing and Smart Test.
  *
@@ -28,6 +31,7 @@ data class Zapret2ProfileValidationResult(
 )
 
 object Zapret2ProfileManager {
+    private const val CUSTOM_KEY = "v2app.zapret2.custom.v1"
     const val TLS_GENERIC_ID = "builtin:zapret2:tls-generic:v1"
     const val TLS_WS_ID = "builtin:zapret2:tls-ws:v1"
 
@@ -59,22 +63,50 @@ object Zapret2ProfileManager {
 
     fun getBuiltInProfiles(): List<Zapret2ProfileDefinition> = builtIns.toList()
 
-    fun find(profileId: String): Zapret2ProfileDefinition? =
-        builtIns.firstOrNull { it.id == profileId }
+    fun getCustomProfiles(): List<Zapret2ProfileDefinition> = runCatching {
+        val raw = MmkvManager.decodeSettingsString(CUSTOM_KEY).orEmpty()
+        if (raw.isBlank()) emptyList() else
+            JsonUtil.fromJson(raw, Array<Zapret2ProfileDefinition>::class.java).orEmpty()
+                .filter { it.id.startsWith("custom:zapret2:") && validate(it).success }
+                .distinctBy { it.id }
+    }.getOrDefault(emptyList())
 
-    fun isBuiltIn(profileId: String): Boolean = find(profileId) != null
+    fun getProfiles(): List<Zapret2ProfileDefinition> = builtIns + getCustomProfiles()
+
+    @Synchronized
+    fun saveCustom(profile: Zapret2ProfileDefinition): Zapret2ProfileValidationResult {
+        val validation = validate(profile)
+        if (!validation.success) return validation
+        if (!profile.id.matches(Regex("^custom:zapret2:[A-Za-z0-9_-]{1,64}$"))) {
+            return invalid("Custom profile identity is invalid.")
+        }
+        val profiles = getCustomProfiles().filterNot { it.id == profile.id } + profile
+        if (profiles.size > 64) return invalid("At most 64 custom profiles are supported.")
+        return if (MmkvManager.encodeSettings(CUSTOM_KEY, JsonUtil.toJson(profiles))) validation
+        else invalid("Could not save profile.")
+    }
+
+    @Synchronized
+    fun deleteCustom(id: String): Boolean = !isBuiltIn(id) &&
+        MmkvManager.encodeSettings(CUSTOM_KEY, JsonUtil.toJson(getCustomProfiles().filterNot { it.id == id }))
+
+    fun find(profileId: String): Zapret2ProfileDefinition? =
+        builtIns.firstOrNull { it.id == profileId } ?: getCustomProfiles().firstOrNull { it.id == profileId }
+
+    fun isBuiltIn(profileId: String): Boolean = builtIns.any { it.id == profileId }
 
     fun validate(profile: Zapret2ProfileDefinition): Zapret2ProfileValidationResult {
-        if (profile.name.isBlank() || profile.name.trim().length > 80) {
+        if (profile.name.isBlank() || profile.name.trim().length > 80 ||
+            profile.name.any { it.isISOControl() } || profile.name.contains("://")) {
             return invalid("Profile name is required and must be 80 characters or fewer.")
         }
-        if (!tokenRegex.matches(profile.payload)) {
+        if (profile.payload.length > 64 || !tokenRegex.matches(profile.payload)) {
             return invalid("Payload must use a Zapret2 token.")
         }
-        if (!tokenRegex.matches(profile.l7)) {
+        if (profile.l7 !in setOf("tls", "http", "quic")) {
             return invalid("L7 must use a Zapret2 token.")
         }
-        if (!positionsRegex.matches(profile.positions)) {
+        if (profile.positions.length > 128 || !positionsRegex.matches(profile.positions)) {
             return invalid("Position expression is invalid.")
         }
         if (profile.repeats !in 1..1000) {
@@ -92,19 +124,33 @@ object Zapret2ProfileManager {
         if (profile.addressFamily !in setOf("ipv4", "ipv6", "dual")) {
             return invalid("Address family must be ipv4, ipv6, or dual.")
         }
-        if (profile.destinationScope !in setOf("node", "all")) {
-            return invalid("Destination scope must be node or all.")
+        if (profile.destinationScope != "node") {
+            return invalid("Android profiles must be scoped to the node.")
         }
-        if (profile.interfaceName.length > 128) {
-            return invalid("Interface name is too long.")
+        if (profile.interfaceName.isNotEmpty()) {
+            return invalid("Interface overrides are not supported on Android.")
         }
+        if (profile.luaDesync.size > 8) return invalid("Too many Lua desync expressions.")
         profile.luaDesync.forEach { expression ->
-            if (!luaDesyncRegex.matches(expression)) {
+            if (expression.length > 512 || !luaDesyncRegex.matches(expression)) {
                 return invalid("Invalid Zapret2 Lua desync expression.")
             }
             val function = expression.substringBefore(':')
             if (function !in allowedLuaFunctions) {
                 return invalid("Unsupported Zapret2 Lua function: $function")
+            }
+            val options = expression.split(':').drop(1)
+            if (options.any { option ->
+                    val key = option.substringBefore('=')
+                    val value = option.substringAfter('=', "")
+                    when (key) {
+                        "pos" -> value.isBlank() || value.length > 128 || !positionsRegex.matches(value)
+                        "ip_id" -> value !in setOf("rnd", "seq", "zero")
+                        "repeats" -> value.toIntOrNull() !in 1..1000
+                        else -> true
+                    }
+                } || options.map { it.substringBefore('=') }.distinct().size != options.size) {
+                return invalid("Unsupported or invalid Lua desync option.")
             }
         }
         return Zapret2ProfileValidationResult(true, "OK")

@@ -580,4 +580,19 @@
     <string name="connection_lab_cancelled">Cancelled</string>
     <string name="connection_lab_live_strategy">Connected · %1$s</string>
 
+    <string name="parity_invalid_input">Unable to apply this input. Check the hostname, profile definition, or verification result.</string>
+    <string name="parity_test_result">%1$s · %2$s · %3$d ms</string>
+    <string name="parity_domain_title">Domain candidates · isolated verification</string>
+    <string name="parity_domain_sni">TLS SNI</string>
+    <string name="parity_domain_host">Host</string>
+    <string name="parity_domain_grpc">gRPC authority</string>
+    <string name="parity_hostname">Candidate hostname</string>
+    <string name="parity_verify_hostname">Verify hostname</string>
+    <string name="parity_apply_hostname">Apply verified %1$s</string>
+    <string name="parity_custom_title">Custom Zapret2 profiles</string>
+    <string name="parity_edit">Edit definition</string>
+    <string name="parity_delete">Delete definition</string>
+    <string name="parity_new_profile">New custom profile</string>
+    <string name="parity_profile_json">Validated profile JSON</string>
+    <string name="parity_save">Save profile</string>
 </resources>

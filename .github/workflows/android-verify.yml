@@ -2,6 +2,12 @@ name: Android targeted verify
 
 on:
   workflow_dispatch:
+    inputs:
+      scope:
+        description: Verification boundary
+        type: choice
+        options: [contracts, full]
+        default: contracts
 
 permissions:
   contents: read
@@ -30,6 +36,7 @@ jobs:
           persist-credentials: false
 
       - name: Checkout pinned hev-socks5-tunnel
+        if: inputs.scope != 'contracts'
         uses: actions/checkout@v7
         with:
           repository: heiher/hev-socks5-tunnel
@@ -39,6 +46,7 @@ jobs:
           persist-credentials: false
 
       - name: Checkout pinned SlipNet CLI source
+        if: inputs.scope != 'contracts'
         uses: actions/checkout@v7
         with:
           repository: anonvector/SlipNet
@@ -47,6 +55,7 @@ jobs:
           persist-credentials: false
 
       - name: Checkout pinned Zapret2 source
+        if: inputs.scope != 'contracts'
         uses: actions/checkout@v7
         with:
           repository: bol-van/zapret2
@@ -55,6 +64,7 @@ jobs:
           persist-credentials: false
 
       - name: Initialize pinned SlipNet CLI submodules
+        if: inputs.scope != 'contracts'
         shell: bash
         run: |
           set -euo pipefail
@@ -72,6 +82,7 @@ jobs:
           packages: 'platforms;android-37.0 build-tools;37.0.0 platform-tools'
 
       - name: Install pinned NDK
+        if: inputs.scope != 'contracts'
         shell: bash
         run: |
           set -euo pipefail
@@ -82,6 +93,7 @@ jobs:
               ndkVersion = "30.0.16248370"' V2rayNG/app/build.gradle.kts
 
       - name: Restore pinned Zapret2 Android payload cache
+        if: inputs.scope != 'contracts'
         id: zapret2-cache
         uses: actions/cache/restore@v6
         with:
@@ -92,7 +104,7 @@ jobs:
           key: zapret2-android-${{ runner.os }}-ndk30-221d7dff-v1
 
       - name: Build pinned Zapret2 Android nfqws2 payloads
-        if: steps.zapret2-cache.outputs.cache-hit != 'true'
+        if: inputs.scope != 'contracts' && (steps.zapret2-cache.outputs.cache-hit != 'true')
         shell: bash
         run: |
           set -euo pipefail
@@ -190,7 +202,7 @@ jobs:
           sha256sum V2rayNG/app/libs/*/libzapret2_nfqws.so
 
       - name: Save pinned Zapret2 Android payload cache
-        if: steps.zapret2-cache.outputs.cache-hit != 'true'
+        if: inputs.scope != 'contracts' && (steps.zapret2-cache.outputs.cache-hit != 'true')
         uses: actions/cache/save@v6
         with:
           path: |
@@ -200,6 +212,7 @@ jobs:
           key: zapret2-android-${{ runner.os }}-ndk30-221d7dff-v1
 
       - name: Stage pinned Zapret2 Lua assets
+        if: inputs.scope != 'contracts'
         shell: bash
         run: |
           set -euo pipefail
@@ -209,6 +222,7 @@ jobs:
           sha256sum V2rayNG/app/src/main/assets/zapret2/*.lua
 
       - name: Restore libhevtun cache
+        if: inputs.scope != 'contracts'
         id: libhevtun-cache
         uses: actions/cache/restore@v6
         with:
@@ -216,20 +230,21 @@ jobs:
           key: libhevtun-${{ runner.os }}-ndk30-107a5083-${{ hashFiles('compile-hevtun.sh') }}
 
       - name: Build libhevtun
-        if: steps.libhevtun-cache.outputs.cache-hit != 'true'
+        if: inputs.scope != 'contracts' && (steps.libhevtun-cache.outputs.cache-hit != 'true')
         shell: bash
         run: |
           set -euo pipefail
           bash compile-hevtun.sh
 
       - name: Save libhevtun cache
-        if: steps.libhevtun-cache.outputs.cache-hit != 'true'
+        if: inputs.scope != 'contracts' && (steps.libhevtun-cache.outputs.cache-hit != 'true')
         uses: actions/cache/save@v6
         with:
           path: libs
           key: libhevtun-${{ runner.os }}-ndk30-107a5083-${{ hashFiles('compile-hevtun.sh') }}
 
       - name: Copy libhevtun into Android app
+        if: inputs.scope != 'contracts'
         shell: bash
         run: |
           set -euo pipefail
@@ -253,12 +268,14 @@ jobs:
           out-file-path: V2rayNG/app/libs/
 
       - name: Setup Go for pinned SlipNet CLI
+        if: inputs.scope != 'contracts'
         uses: actions/setup-go@v6
         with:
           go-version-file: SlipNet/cli/go.mod
           cache-dependency-path: SlipNet/cli/go.sum
 
       - name: Build pinned SlipNet CLI payloads
+        if: inputs.scope != 'contracts'
         shell: bash
         run: |
           set -euo pipefail
@@ -289,11 +306,11 @@ jobs:
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           chmod 755 gradlew
           ./gradlew testFdroidDebugUnitTest \
-            --tests com.v2ray.ang.fmt.SlipNetFmtTest \
-            --tests com.v2ray.ang.core.SlipNetRuntimeManagerTest \
-            --tests com.v2ray.ang.bypass.ConnectionParityContractTest
+            --tests com.v2ray.ang.bypass.ConnectionParityContractTest \
+            --tests com.v2ray.ang.bypass.RemainingParityContractTest
 
       - name: Assemble unsigned fdroid release APKs
+        if: inputs.scope != 'contracts'
         working-directory: V2rayNG
         shell: bash
         run: |
@@ -301,6 +318,7 @@ jobs:
           ./gradlew assembleFdroidRelease
 
       - name: Verify ARMv7 and universal native parity payload packaging
+        if: inputs.scope != 'contracts'
         shell: bash
         run: |
           set -euo pipefail

@@ -42,7 +42,7 @@ object ConnectionStrategyManager {
             ),
         )
         if (isZapretEligibleNode(profile)) {
-            Zapret2ProfileManager.getBuiltInProfiles().forEach { zapret ->
+            Zapret2ProfileManager.getProfiles().forEach { zapret ->
                 result += ConnectionStrategyItem(
                     id = zapret.id,
                     name = zapret.name,
@@ -58,7 +58,7 @@ object ConnectionStrategyManager {
 
         val stored = MmkvManager.decodeSettingsString(preferenceKey(guid)).orEmpty()
         if (isDirectStrategy(stored)) return currentDirectStrategyId()
-        if (Zapret2ProfileManager.isBuiltIn(stored) && isZapretEligibleNode(profile)) return stored
+        if ((Zapret2ProfileManager.find(stored) != null) && isZapretEligibleNode(profile)) return stored
         return currentDirectStrategyId()
     }
 
@@ -66,13 +66,13 @@ object ConnectionStrategyManager {
         val normalized = when {
             profile.configType == EConfigType.SLIPNET && strategyId == SLIPNET_NATIVE_ID -> SLIPNET_NATIVE_ID
             isDirectStrategy(strategyId) -> currentDirectStrategyId()
-            Zapret2ProfileManager.isBuiltIn(strategyId) && isZapretEligibleNode(profile) -> strategyId
+            (Zapret2ProfileManager.find(strategyId) != null) && isZapretEligibleNode(profile) -> strategyId
             else -> return false
         }
         return MmkvManager.encodeSettings(preferenceKey(guid), normalized)
     }
 
-    fun isZapretStrategy(strategyId: String): Boolean = Zapret2ProfileManager.isBuiltIn(strategyId)
+    fun isZapretStrategy(strategyId: String): Boolean = (Zapret2ProfileManager.find(strategyId) != null)
 
     fun displayName(strategyId: String): String =
         when {

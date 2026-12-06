@@ -14,6 +14,9 @@ import androidx.core.content.ContextCompat
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.bypass.ConnectionRouteState
 import com.v2ray.ang.bypass.ConnectionStrategyManager
+import com.v2ray.ang.bypass.ProfilePresentation
+import com.v2ray.ang.bypass.RouteSwitchGuard
+import com.v2ray.ang.bypass.Zapret2ProfileDefinition
 import com.v2ray.ang.bypass.RuntimeRoute
 import com.v2ray.ang.bypass.Zapret2ProfileManager
 import com.v2ray.ang.contracts.IDialerService
@@ -55,6 +58,15 @@ object CoreServiceManager {
     private val coreController: CoreController = CoreNativeManager.newCoreController(CoreCallback())
     private val mMsgReceive = ReceiveMessageHandler()
     private var currentConfig: ProfileItem? = null
+    private val switchGuard = RouteSwitchGuard()
+    private val operationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private data class AcceptedRoute(
+        val route: RuntimeRoute,
+        val profile: ProfileItem,
+        val zapretProfile: Zapret2ProfileDefinition?,
+        val renderedConfig: String,
+    )
+    @Volatile private var acceptedRoute: AcceptedRoute? = null
     private var processFinder: XrayProcessFinder? = null
     private var browserDialer: IDialerService? = null
     private var networkMonitor: NetworkMonitor? = null
@@ -95,7 +107,7 @@ object CoreServiceManager {
      * Gets the name of the currently running server.
      * @return The name of the running server.
      */
-    fun getRunningServerName() = currentConfig?.remarks.orEmpty()
+    fun getRunningServerName() = currentConfig?.let(ProfilePresentation::name).orEmpty()
 
     /**
      * Refer to the official documentation for [registerReceiver](https://developer.android.com/reference/androidx/core/content/ContextCompat#registerReceiver(android.content.Context,android.content.BroadcastReceiver,android.content.IntentFilter,int):
@@ -145,12 +157,20 @@ object CoreServiceManager {
     }
 
     @Throws(Exception::class)
-    private fun launchCore(service: Service, vpnInterface: ParcelFileDescriptor?, isReload: Boolean = false) {
-        val guid = MmkvManager.getSelectServer() ?: error("No server selected")
-        val config = MmkvManager.decodeServerConfig(guid) ?: error("Failed to decode server config")
-        val strategyId = ConnectionStrategyManager.getPreferredStrategyId(guid, config)
+    private fun launchCore(
+        service: Service,
+        vpnInterface: ParcelFileDescriptor?,
+        isReload: Boolean = false,
+        restore: AcceptedRoute? = null,
+        token: Long = switchGuard.begin(),
+        expectedSelection: String? = MmkvManager.getSelectServer(),
+    ) {
+        check(switchGuard.mayRestore(token, expectedSelection, MmkvManager.getSelectServer())) { "Route request superseded" }
+        val guid = restore?.route?.nodeId ?: expectedSelection ?: error("No server selected")
+        val config = restore?.profile?.copy() ?: MmkvManager.decodeServerConfig(guid) ?: error("Failed to decode server config")
+        val strategyId = restore?.route?.strategyId ?: ConnectionStrategyManager.getPreferredStrategyId(guid, config)
         val isSlipNet = config.configType == EConfigType.SLIPNET
-        val zapretProfile = Zapret2ProfileManager.find(strategyId)
+        val zapretProfile = restore?.zapretProfile ?: Zapret2ProfileManager.find(strategyId)
         val requiresZapret2 = zapretProfile != null
 
         ConnectionRouteState.clearLive()
@@ -158,6 +178,7 @@ object CoreServiceManager {
         if (isSlipNet) {
             LogUtil.i(AppConfig.TAG, "SlipNet stage=starting_slipnet")
             val slipNetStart = SlipNetRuntimeManager.start(service, config) {
+                if (!switchGuard.owns(token)) return@start
                 ConnectionRouteState.clearLive()
                 if (isRunning()) {
                     LogUtil.e(AppConfig.TAG, "SlipNet route invalidated by runtime exit")
@@ -182,6 +203,7 @@ object CoreServiceManager {
                 ownerId = "live:$guid:$strategyId",
                 replaceExisting = true,
             ) {
+                if (!switchGuard.owns(token)) return@start
                 ConnectionRouteState.clearLive()
                 if (isRunning()) {
                     LogUtil.e(AppConfig.TAG, "Zapret2 route invalidated by runtime exit")
@@ -195,10 +217,9 @@ object CoreServiceManager {
             Zapret2RuntimeManager.stop(service)
         }
 
-        LogUtil.i(AppConfig.TAG, "StartCore-Manager: Starting core loop for ${config.remarks} strategy=$strategyId")
+        LogUtil.i(AppConfig.TAG, "StartCore-Manager: Starting core loop for ${ProfilePresentation.name(config)} strategy=$strategyId")
         if (isSlipNet) LogUtil.i(AppConfig.TAG, "SlipNet stage=starting_xray")
-        val result = CoreConfigManager.getV2rayConfig(service, guid)
-        LogUtil.d(AppConfig.TAG, result.content)
+        val result = CoreConfigManager.getV2rayConfig(service, guid, restore?.profile)
         if (!result.status) {
             error(result.errorMessage.ifBlank { "Failed to get V2Ray config" })
         }
@@ -219,7 +240,9 @@ object CoreServiceManager {
         if (dialerAddr.isNotNullEmpty()) {
             CoreNativeManager.reconcileBrowserDialer(dialerAddr)
         }
-        coreController.startLoop(result.content, tunFd)
+        val rendered = restore?.renderedConfig ?: result.content
+        check(switchGuard.owns(token)) { "Route request cancelled" }
+        coreController.startLoop(rendered, tunFd)
 
         if (!isRunning()) {
             error("Core failed to start")
@@ -258,6 +281,11 @@ object CoreServiceManager {
             error("Core egress acceptance failed")
         }
 
+        check(switchGuard.mayRestore(token, expectedSelection, MmkvManager.getSelectServer())) { "Route request superseded" }
+        if (restore == null) {
+            check(MmkvManager.decodeServerConfig(guid)?.duplicateIdentity() == config.duplicateIdentity()) { "Profile changed during acceptance" }
+            check(ConnectionStrategyManager.getPreferredStrategyId(guid, config) == strategyId) { "Strategy changed during acceptance" }
+        }
         ConnectionRouteState.markLive(
             RuntimeRoute(
                 nodeId = guid,
@@ -267,6 +295,7 @@ object CoreServiceManager {
             ),
         )
         if (isSlipNet) LogUtil.i(AppConfig.TAG, "SlipNet stage=active")
+        acceptedRoute = AcceptedRoute(requireNotNull(ConnectionRouteState.currentRoute()), config.copy(), zapretProfile, rendered)
         if (requiresZapret2) LogUtil.i(AppConfig.TAG, "Zapret2 stage=accepted strategy=$strategyId")
 
         if (!isReload) {
@@ -326,6 +355,9 @@ object CoreServiceManager {
      * @return True if the core was stopped successfully, false otherwise.
      */
     fun stopCoreLoop(): Boolean {
+        switchGuard.invalidate()
+        acceptedRoute = null
+        operationScope.coroutineContext.cancelChildren()
         connectionTestScope.coroutineContext.cancelChildren()
         ConnectionRouteState.clearLive()
         val service = getService() ?: return false
@@ -396,39 +428,61 @@ object CoreServiceManager {
      *
      * @return True if the core is running again.
      */
+    @Synchronized
     private fun reloadCore(): Boolean {
         if (isReloading) return false
         val service = getService() ?: return false
         if (!isRunning()) return false
-
+        val previous = acceptedRoute
+        val expectedSelection = MmkvManager.getSelectServer()
+        val expectedIntent = selectionIntent(expectedSelection)
+        val token = switchGuard.begin()
+        val tunFd = currentVpnInterface
+        isReloading = true
+        connectionTestScope.coroutineContext.cancelChildren()
         return try {
-            val tunFd = currentVpnInterface
-
-            isReloading = true
-            connectionTestScope.coroutineContext.cancelChildren()
-            ConnectionRouteState.clearLive()
-            LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core reload start...")
-
-            coreController.stopLoop()
-            Zapret2RuntimeManager.stop(service)
-            SlipNetRuntimeManager.stop()
-            launchCore(service, tunFd, isReload = true)
-
-            LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core reload finished")
+            stopCandidate(service)
+            launchCore(service, tunFd, isReload = true, token = token, expectedSelection = expectedSelection)
             true
         } catch (e: Exception) {
-            ConnectionRouteState.clearLive()
-            runCatching { if (isRunning()) coreController.stopLoop() }
-            Zapret2RuntimeManager.stop(service)
-            SlipNetRuntimeManager.stop()
-            currentConfig = null
-            val message = e.message?.takeUnless { it.isBlank() } ?: e.javaClass.simpleName
-            LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to reload core: $message", e)
-            MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, message)
-            false
+            // A newer stop/switch owns cleanup; never resurrect a route over that intent.
+            if (!switchGuard.owns(token)) return false
+            stopCandidate(service)
+            LogUtil.e(AppConfig.TAG, "Route candidate rejected; attempting previous accepted route", e)
+            val restored = previous != null && switchGuard.mayRestore(token, expectedSelection, MmkvManager.getSelectServer()) &&
+                expectedIntent == selectionIntent(MmkvManager.getSelectServer()) &&
+                runCatching {
+                    launchCore(service, tunFd, isReload = true, restore = previous, token = token, expectedSelection = expectedSelection)
+                    LogUtil.i(AppConfig.TAG, "Route rollback stage=accepted")
+                    true
+                }.getOrElse {
+                    if (switchGuard.owns(token)) stopCandidate(service)
+                    LogUtil.e(AppConfig.TAG, "Route rollback stage=failed", it)
+                    false
+                }
+            MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE,
+                if (restored) "Candidate rejected; previous route restored." else "Candidate and restoration failed.")
+            restored
         } finally {
             isReloading = false
         }
+    }
+
+    private fun selectionIntent(nodeId: String?): Pair<ProfileItem, String>? {
+        val id = nodeId ?: return null
+        val profile = MmkvManager.decodeServerConfig(id) ?: return null
+        return profile.duplicateIdentity() to ConnectionStrategyManager.getPreferredStrategyId(id, profile)
+    }
+
+    private fun stopCandidate(service: Service) {
+        ConnectionRouteState.clearLive()
+        runCatching { if (isRunning()) coreController.stopLoop() }
+        browserDialer?.stop()
+        browserDialer = null
+        CoreNativeManager.reconcileBrowserDialer("")
+        Zapret2RuntimeManager.stop(service)
+        SlipNetRuntimeManager.stop()
+        currentConfig = null
     }
 
     /**
@@ -640,11 +694,9 @@ object CoreServiceManager {
                     if (isOrderedBroadcast) resultCode = Activity.RESULT_OK
 
                     val pendingResult = goAsync()
-                    CoroutineScope(Dispatchers.Default).launch {
+                    operationScope.launch {
                         try {
-                            serviceControl.stopService()
-                            delay(500L)
-                            LauncherManager.startService(serviceControl.getService())
+                            reloadCore()
                         } finally {
                             pendingResult.finish()
                         }

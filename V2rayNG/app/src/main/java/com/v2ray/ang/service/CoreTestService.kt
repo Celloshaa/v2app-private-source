@@ -8,6 +8,7 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
+import com.v2ray.ang.bypass.DomainCandidateResolver
 import com.v2ray.ang.bypass.ConnectionLabManager
 import com.v2ray.ang.bypass.ConnectionLabResult
 import com.v2ray.ang.bypass.ConnectionRouteState
@@ -229,7 +230,9 @@ class CoreTestService : Service() {
         lateinit var job: Job
         job = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                val result = ConnectionLabManager.test(this@CoreTestService, nodeId, strategyId)
+                val result = if (message.domainField.isNotBlank()) {
+                    DomainCandidateResolver.verify(this@CoreTestService, nodeId, message.domainField, message.domainCandidate)
+                } else ConnectionLabManager.test(this@CoreTestService, nodeId, strategyId)
                 MessageHelper.sendMsg2UI(
                     this@CoreTestService,
                     AppConfig.MSG_CONNECTION_LAB_RESULT,
@@ -244,7 +247,7 @@ class CoreTestService : Service() {
                     stage = "cancelled",
                     reason = "Smart Test was cancelled.",
                 )
-                ConnectionRouteState.recordTest(result)
+                if (message.domainField.isBlank()) ConnectionRouteState.recordTest(result)
                 MessageHelper.sendMsg2UI(
                     this@CoreTestService,
                     AppConfig.MSG_CONNECTION_LAB_RESULT,
@@ -257,9 +260,9 @@ class CoreTestService : Service() {
                     strategyId = strategyId,
                     status = ConnectionTestStatus.FAIL,
                     stage = "exception",
-                    reason = e.message ?: e.javaClass.simpleName,
+                    reason = "Test setup or verification failed.",
                 )
-                ConnectionRouteState.recordTest(result)
+                if (message.domainField.isBlank()) ConnectionRouteState.recordTest(result)
                 MessageHelper.sendMsg2UI(
                     this@CoreTestService,
                     AppConfig.MSG_CONNECTION_LAB_RESULT,

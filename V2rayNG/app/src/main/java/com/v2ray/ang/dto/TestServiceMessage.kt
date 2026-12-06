@@ -8,5 +8,7 @@ data class TestServiceMessage(
     val serverGuids: List<String> = emptyList(),
     val onlyTcp: Boolean = false,
     val strategyId: String = "",
+    val domainField: String = "",
+    val domainCandidate: String = "",
 ) : Serializable
 
