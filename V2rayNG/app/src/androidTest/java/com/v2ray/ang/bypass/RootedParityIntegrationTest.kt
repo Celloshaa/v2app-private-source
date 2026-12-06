@@ -266,13 +266,13 @@ class RootedParityIntegrationTest {
             val id = "ci-domain"
             val node = ProfileItem.create(EConfigType.VLESS).apply {
                 server = "127.0.0.1"; serverPort = "19091"; password = uuid
-                network = "ws"; host = "front.example.com"; path = "/ci"
+                method = "none"; network = "ws"; host = "front.example.com"; path = "/ci"
             }
             MmkvManager.encodeServerConfig(id, node)
             MmkvManager.encodeSettings(AppConfig.PREF_DELAY_TEST_URL, "http://127.0.0.1:${http.port}/generate_204")
             try {
                 val result = smartTest(id, ConnectionStrategyManager.currentDirectStrategyId(), DomainCandidateField.HOST.name, "front.example.com")
-                assertEquals(ConnectionTestStatus.PASS, result.status)
+                assertEquals("Domain probe ${result.stage}: ${result.evidence} ${result.reason}", ConnectionTestStatus.PASS, result.status)
                 assertTrue(DomainCandidateResolver.apply(id, DomainCandidateField.HOST, "front.example.com"))
                 assertEquals("front.example.com", MmkvManager.decodeServerConfig(id)?.host)
                 MmkvManager.encodeServerConfig(id, node.copy(path = "/new-user-edit"))
