@@ -12,8 +12,9 @@ ABI is armeabi-v7a. The signed release APK is retained with source/build/proof I
 APK SHA-256, native hashes and signing certificate details. An existing successful
 canonical run prevents another canonical build for the same SHA.
 
-The API35 non-Play google_apis emulator uses a disposable, genuinely uid0 setuid
-su bridge because AOSP su does not implement Magisk's command-line interface.
+The API35 non-Play google_apis emulator uses a disposable, genuinely uid0 root
+daemon and a su client installed in init/zygote mount namespaces. Commands execute
+outside Zygote's restricted capability bounding set, as with a real su service.
 Root is asserted from the application as well as adb. The bridge and disposable SSH
 credentials are CI fixtures only and are excluded from the delivery package.
 The real pinned SlipNet CLI uses an SSH fixture for readiness, egress, supervision

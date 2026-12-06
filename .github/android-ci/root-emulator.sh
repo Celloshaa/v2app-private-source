@@ -17,13 +17,14 @@ echo 'Runtime boundary: root adapter'
 adb root
 adb wait-for-device
 adb shell setenforce 0
-# Bind a genuine setuid root bridge over the image's su. Production still uses Magisk/su.
+# Bind a client for a genuine uid0 root daemon over the image's su.
 # Install into init/zygote mount namespaces before Android forks the test app.
 CLANG="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang"
-"$CLANG" -O2 .github/android-ci/su-bridge.c -o "$RUNNER_TEMP/ci-su"
+"$CLANG" -D_GNU_SOURCE -Wall -Wextra -Werror -O2 .github/android-ci/su-bridge.c -o "$RUNNER_TEMP/ci-su"
 adb push "$RUNNER_TEMP/ci-su" /data/local/tmp/v2app-ci-su
 adb shell chown 0:0 /data/local/tmp/v2app-ci-su
-adb shell chmod 4755 /data/local/tmp/v2app-ci-su
+adb shell chmod 755 /data/local/tmp/v2app-ci-su
+adb shell nsenter -t 1 -m /data/local/tmp/v2app-ci-su --daemon
 SU_PATH="$(adb shell 'command -v su' | tr -d '\r')"
 test -n "$SU_PATH"
 adb shell sh <<'ANDROID_ROOT'

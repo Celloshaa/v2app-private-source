@@ -485,7 +485,7 @@ jobs:
               native: Object.fromEntries(fs.readdirSync('V2rayNG/app/libs/armeabi-v7a')
                 .filter(p=>p.endsWith('.so')).map(p=>[p,digest('V2rayNG/app/libs/armeabi-v7a/'+p)])),
               baseline_evidence_run: 46866701321,
-              root_boundary: 'API35 google_apis x86_64 with verified uid0 CI su bridge',
+              root_boundary: 'API35 google_apis x86_64 with verified uid0 CI su daemon and real root networking capabilities',
               arm_boundary: 'ELF32 ARM, linker/dependencies, QEMU SlipNet CLI execution',
               residuals: ['Owner Magisk/vendor kernel and DNS tunnel endpoint/network require device acceptance',
                 'Windows private default seed data is absent; optional seed policy is implemented']};
