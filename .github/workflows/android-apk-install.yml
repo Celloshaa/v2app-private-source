@@ -31,19 +31,20 @@ jobs:
           mkdir -p "$HOME/.android/avd"
           bash .github/android-ci/emulator-storage.sh
       - uses: actions/cache/restore@v6
+        id: emulator-cache
         with:
           path: |
             ~/.android/avd
             ~/.android/adb*
-            ${{ env.ANDROID_HOME }}/system-images/android-35/google_apis/x86_64
-          key: v2app-root-emulator-api35-google-x86_64-v2
+            ${{ env.ANDROID_HOME }}/system-images/android-30/google_apis/x86
+          key: v2app-arm-install-api30-google-x86-v1
       - name: Install exact released ARMv7 APK through Android package manager
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: 30
           target: google_apis
-          arch: x86_64
-          avd-name: v2app-root
+          arch: x86
+          avd-name: v2app-arm-install
           force-avd-creation: false
           disk-size: 6144M
           emulator-boot-timeout: 300
@@ -54,6 +55,15 @@ jobs:
             adb shell getprop ro.build.version.release
             adb uninstall com.v2ray.ang.fdroid || true
             adb logcat -c
-            adb install --abi armeabi-v7a retained/V2App-v2-android-armeabi-v7a.apk > install-result.txt 2>&1 || { cat install-result.txt; adb logcat -d -s PackageManager PackageInstaller NativeLibraryHelper; exit 1; }
+            adb install retained/V2App-v2-android-armeabi-v7a.apk > install-result.txt 2>&1 || { cat install-result.txt; adb logcat -d -s PackageManager PackageInstaller NativeLibraryHelper; exit 1; }
             cat install-result.txt
             adb shell dumpsys package com.v2ray.ang.fdroid | rg 'versionCode=|versionName=|primaryCpuAbi=|minSdk=|targetSdk='
+      - name: Retain ARM-capable diagnostic emulator cache
+        if: always() && steps.emulator-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.android/avd
+            ~/.android/adb*
+            ${{ env.ANDROID_HOME }}/system-images/android-30/google_apis/x86
+          key: v2app-arm-install-api30-google-x86-v1
