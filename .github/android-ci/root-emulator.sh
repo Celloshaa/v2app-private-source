@@ -80,6 +80,7 @@ adb install -r -g "$APK"
 adb install -r -g "$TEST_APK"
 timeout --signal=INT --kill-after=20s 10m python3 "$GITHUB_WORKSPACE/.github/android-ci/run-instrumentation.py"
 python3 "$GITHUB_WORKSPACE/.github/android-ci/test-report.py"
+adb shell run-as com.v2ray.ang.fdroid cat files/owner-matrix.tsv 2>/dev/null || true
 
 # Exercise replacement/upgrade installation using the same signed debug bytes.
 if [ "${RUN_UPGRADE_ACCEPTANCE:-false}" = true ]; then

@@ -45,6 +45,7 @@ import com.v2ray.ang.ui.server.ServerTrojanActivity
 import com.v2ray.ang.ui.server.ServerVlessActivity
 import com.v2ray.ang.ui.server.ServerVmessActivity
 import com.v2ray.ang.ui.bypass.ConnectionLabActivity
+import com.v2ray.ang.ui.bypass.ConnectionCenterActivity
 import com.v2ray.ang.ui.server.ServerWireguardActivity
 import com.v2ray.ang.ui.settings.SettingsActivity
 import com.v2ray.ang.ui.subscription.SubSettingActivity
@@ -64,6 +65,14 @@ class MainActivity : HelperBaseComponentActivity() {
     private val requestVpnPermission =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             if (it.resultCode == RESULT_OK) startV2Ray()
+        }
+
+    private val connectionCenterLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode == RESULT_OK && result.data?.getStringExtra(ConnectionCenterActivity.EXTRA_CONNECT_GUID) != null) {
+                mainViewModel.refreshSelectedGuid()
+                LauncherManager.restartServiceOrStart(this, ::requestServiceStart)
+            }
         }
 
     private val profileEditorLauncher =
@@ -149,6 +158,11 @@ class MainActivity : HelperBaseComponentActivity() {
 
     private fun navigateTo(destination: MainDestination) {
         val intent = when (destination) {
+            MainDestination.ConnectionCenter -> {
+                connectionCenterLauncher.launch(Intent(this, ConnectionCenterActivity::class.java))
+                return
+            }
+            MainDestination.SlipNet -> { importManually(EConfigType.SLIPNET.value); return }
             MainDestination.Subscriptions -> Intent(this, SubSettingActivity::class.java)
             MainDestination.PerAppProxy -> Intent(this, PerAppProxyActivity::class.java)
             MainDestination.Routing -> Intent(this, RoutingSettingActivity::class.java)

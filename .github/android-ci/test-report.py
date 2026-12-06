@@ -29,6 +29,9 @@ if os.environ.get("REQUIRE_FULL_RUNTIME") == "true":
     } | {
         (package + "ConnectionLabUiIntegrationTest", name) for name in (
             "customFormPersistsReopensAndSupportsKeyboardActivationWithIme", "invalidInputAndSlipnetMaskingSurviveRecreation")
+    } | {
+        (package + "ConnectionCenterUiIntegrationTest", name) for name in (
+            "mainScreenOpensWindowsConditionGroupsAndExplicitSlipnetImport", "matrixSurvivesRecreationAndKeyboardCanOpenSlipnetWithoutLeakingUri")
     }
     assert all(outcomes.get(test) == "PASS" for test in required), {
         test: outcomes.get(test, "MISSING") for test in required if outcomes.get(test) != "PASS"

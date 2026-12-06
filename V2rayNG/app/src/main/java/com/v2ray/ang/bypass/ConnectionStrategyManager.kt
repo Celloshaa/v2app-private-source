@@ -33,14 +33,9 @@ object ConnectionStrategyManager {
             )
         }
 
-        val directId = currentDirectStrategyId()
-        val result = mutableListOf(
-            ConnectionStrategyItem(
-                id = directId,
-                name = directStrategyName(directId),
-                isDirect = true,
-            ),
-        )
+        val result = directStrategyIds.map { id ->
+            ConnectionStrategyItem(id = id, name = directStrategyName(id), isDirect = true)
+        }.toMutableList()
         if (isZapretEligibleNode(profile)) {
             Zapret2ProfileManager.getProfiles().forEach { zapret ->
                 result += ConnectionStrategyItem(
@@ -65,9 +60,15 @@ object ConnectionStrategyManager {
     fun setPreferredStrategyId(guid: String, profile: ProfileItem, strategyId: String): Boolean {
         val normalized = when {
             profile.configType == EConfigType.SLIPNET && strategyId == SLIPNET_NATIVE_ID -> SLIPNET_NATIVE_ID
-            isDirectStrategy(strategyId) -> currentDirectStrategyId()
+            isDirectStrategy(strategyId) -> strategyId
             (Zapret2ProfileManager.find(strategyId) != null) && isZapretEligibleNode(profile) -> strategyId
             else -> return false
+        }
+        if (isDirectStrategy(normalized)) {
+            // These are the Windows Direct condition preferences, applied only on user selection.
+            // Isolated Smart Tests render their own condition and never write these settings.
+            MmkvManager.encodeSettings(AppConfig.PREF_ROUTE_ONLY_ENABLED, directRouteOnly(normalized))
+            MmkvManager.encodeSettings(AppConfig.PREF_IPV6_ENABLED, directIpv6(normalized))
         }
         return MmkvManager.encodeSettings(preferenceKey(guid), normalized)
     }
@@ -86,6 +87,12 @@ object ConnectionStrategyManager {
             strategyId == DIRECT_IPV6_NORMAL_ID ||
             strategyId == DIRECT_IPV4_ROUTE_ONLY_ID ||
             strategyId == DIRECT_IPV6_ROUTE_ONLY_ID
+
+    val directStrategyIds: List<String> = listOf(DIRECT_IPV4_NORMAL_ID, DIRECT_IPV6_NORMAL_ID,
+        DIRECT_IPV4_ROUTE_ONLY_ID, DIRECT_IPV6_ROUTE_ONLY_ID)
+
+    fun directRouteOnly(id: String): Boolean = id == DIRECT_IPV4_ROUTE_ONLY_ID || id == DIRECT_IPV6_ROUTE_ONLY_ID
+    fun directIpv6(id: String): Boolean = id == DIRECT_IPV6_NORMAL_ID || id == DIRECT_IPV6_ROUTE_ONLY_ID
 
     fun currentDirectStrategyId(): String {
         val routeOnly = MmkvManager.decodeSettingsBool(AppConfig.PREF_ROUTE_ONLY_ENABLED, false)

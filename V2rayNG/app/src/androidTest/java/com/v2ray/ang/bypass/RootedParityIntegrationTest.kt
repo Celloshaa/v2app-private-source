@@ -88,6 +88,22 @@ class RootedParityIntegrationTest {
                 assertEquals(good, ConnectionRouteState.currentRoute()?.nodeId)
                 assertTrue(root("iptables -t mangle -S ${AppConfig.ROOT_IPTABLES_CHAIN}").success)
 
+                // Changing the actual Normal IPv6 condition must recreate root capture.
+                val acceptedProfile = requireNotNull(MmkvManager.decodeServerConfig(good))
+                assertTrue(ConnectionStrategyManager.setPreferredStrategyId(good, acceptedProfile, ConnectionStrategyManager.DIRECT_IPV6_NORMAL_ID))
+                LauncherManager.restartService(context)
+                await("IPv6 Normal condition accepted") {
+                    ConnectionRouteState.currentRoute()?.strategyId == ConnectionStrategyManager.DIRECT_IPV6_NORMAL_ID
+                }
+                val rootConfig = File(context.filesDir, "${AppConfig.ROOT_RUNTIME_DIR}/tun2socks.yml")
+                assertTrue("IPv6 condition rendered into owned root helper", rootConfig.readText().contains("  ipv6:"))
+                assertTrue(ConnectionStrategyManager.setPreferredStrategyId(good, acceptedProfile, ConnectionStrategyManager.DIRECT_IPV4_NORMAL_ID))
+                LauncherManager.restartService(context)
+                await("IPv4 Normal condition restored") {
+                    ConnectionRouteState.currentRoute()?.strategyId == ConnectionStrategyManager.DIRECT_IPV4_NORMAL_ID
+                }
+                assertFalse("IPv4 condition removes IPv6 helper configuration", rootConfig.readText().contains("  ipv6:"))
+
                 assertTrue(root("iptables -t mangle -N V2APP_CI_EXTERNAL; iptables -t mangle -A V2APP_CI_EXTERNAL -j RETURN").success)
                 val before = requireNotNull(ConnectionRouteState.currentRoute())
                 val rejected = CountDownLatch(1)

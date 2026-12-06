@@ -9,6 +9,12 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.res.stringResource
+import com.v2ray.ang.R
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
@@ -196,11 +202,17 @@ fun MainScreen(
         ) { innerPadding ->
             val layoutDirection = LocalLayoutDirection.current
 
+            Column(Modifier.fillMaxSize().padding(innerPadding)) {
+                Button(onClick = { onNavigate(MainDestination.ConnectionCenter) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                    Text(stringResource(R.string.v2_connection_center))
+                }
+                OutlinedButton(onClick = { onNavigate(MainDestination.SlipNet) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                    Text(stringResource(R.string.v2_add_slipnet))
+                }
             if (groups.isNotEmpty()) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(innerPadding)
                 ) {
                     if (groups.size > 1) {
                         GroupTabBar(
@@ -258,6 +270,7 @@ fun MainScreen(
                         )
                     }
                 }
+            }
             }
         }
     }

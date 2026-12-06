@@ -75,8 +75,10 @@ object CoreServiceManager {
         val zapretProfile: Zapret2ProfileDefinition?,
         val renderedConfig: String,
         val mode: String,
+        val ipv6: Boolean = false,
     )
     @Volatile private var acceptedRoute: AcceptedRoute? = null
+    @Volatile private var activeRootIpv6: Boolean? = null
     private var processFinder: XrayProcessFinder? = null
     private var browserDialer: IDialerService? = null
     private var networkMonitor: NetworkMonitor? = null
@@ -341,10 +343,13 @@ object CoreServiceManager {
         }
 
         // A root route is live only after its TUN, rules and helper are installed.
-        // Reloads retain the existing root owner; cold/crash restoration installs it anew.
-        if (service is CoreRootService && !isReload) {
+        // A changed Direct IPv6 condition must recreate root capture, including rollback.
+        val routeIpv6 = restore?.ipv6 ?: MmkvManager.decodeSettingsBool(AppConfig.PREF_IPV6_ENABLED)
+        if (service is CoreRootService && (!isReload || activeRootIpv6 != routeIpv6)) {
             check(!stopping && switchGuard.owns(token)) { "Root setup cancelled" }
-            check(RootProxyManager.start(service)) { "Root networking acceptance failed" }
+            activeRootIpv6 = null
+            check(RootProxyManager.start(service, routeIpv6)) { "Root networking acceptance failed" }
+            activeRootIpv6 = routeIpv6
         }
 
         check(!stopping && switchGuard.mayRestore(token, expectedSelection, MmkvManager.getSelectServer())) { "Route request superseded" }
@@ -363,7 +368,7 @@ object CoreServiceManager {
                 ),
             )
             if (isSlipNet) LogUtil.i(AppConfig.TAG, "SlipNet stage=active")
-            acceptedRoute = AcceptedRoute(requireNotNull(ConnectionRouteState.currentRoute()), config.copy(), zapretProfile, rendered, runtimeMode())
+            acceptedRoute = AcceptedRoute(requireNotNull(ConnectionRouteState.currentRoute()), config.copy(), zapretProfile, rendered, runtimeMode(), routeIpv6)
             writeAcceptedRoute(service, requireNotNull(acceptedRoute))
             RuntimeJournal.record(service, "accepted", guid, strategyId)
         }) { "Route request superseded before publication" }

@@ -140,7 +140,7 @@ object ConnectionLabManager {
             }
 
             currentCoroutineContext().ensureActive()
-            val delay = CoreNativeManager.measureOutboundDelay(config.content, SettingsManager.getDelayTestUrl())
+            val delay = IsolatedConditionProbe.measure(context, config.content, strategyId, SettingsManager.getDelayTestUrl())
             currentCoroutineContext().ensureActive()
             if (delay < 0) {
                 failure(nodeId, strategyId, startedAt, "egress", "Validated egress probe failed.")

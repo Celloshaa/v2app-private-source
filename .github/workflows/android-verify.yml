@@ -25,6 +25,10 @@ on:
         description: Reuse green full JVM evidence after a CI-only ARM gate correction
         type: string
         default: ''
+      owner_matrix:
+        description: Run the owner-authorized live profile report once (runtime scope)
+        type: boolean
+        default: false
 
 permissions:
   actions: read
@@ -392,12 +396,13 @@ jobs:
           key: v2app-android-private-ci-signing-v1
 
       - name: Run smallest changed contracts
-        if: inputs.scope == 'contracts'
+        if: inputs.scope == 'contracts' || (inputs.scope == 'runtime' && inputs.owner_matrix)
         working-directory: V2rayNG
         run: |
           ./gradlew --build-cache testFdroidDebugUnitTest \
             --tests com.v2ray.ang.bypass.ConnectionParityContractTest \
-            --tests com.v2ray.ang.bypass.RemainingParityContractTest
+            --tests com.v2ray.ang.bypass.RemainingParityContractTest \
+            --tests com.v2ray.ang.bypass.ConnectionCenterContractTest
 
       - name: Final full JVM verification
         if: inputs.scope == 'full' && inputs.jvm_evidence_run_id == ''
@@ -426,6 +431,28 @@ jobs:
             V2rayNG/app/build
           key: android-instrumentation-${{ runner.os }}-${{ github.sha }}
           restore-keys: android-instrumentation-${{ runner.os }}-
+
+      - name: Stage private owner profiles only in the instrumentation APK
+        if: inputs.scope == 'runtime' || inputs.scope == 'full'
+        env:
+          OWNER_PROFILES: ${{ inputs.owner_matrix && secrets.V2APP_OWNER_TEST_PROFILES || '' }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from urllib.parse import urlsplit
+          path = Path('V2rayNG/app/src/androidTest/assets/owner-profiles.txt')
+          text = os.environ.get('OWNER_PROFILES', '')
+          if text:
+              for line in text.splitlines():
+                  credential = urlsplit(line).username
+                  if credential:
+                      print('::add-mask::'+credential)
+              path.parent.mkdir(parents=True, exist_ok=True)
+              path.write_text(text)
+          else:
+              path.unlink(missing_ok=True)
+          PY
 
       - name: Compile Android instrumentation before emulator startup
         if: inputs.scope == 'runtime' || inputs.scope == 'full'
@@ -537,7 +564,7 @@ jobs:
               jvm_verification_run_id: jvmRun,
               jvm_verification_jobs: jvmJobs.jobs.map(j=>({id:j.id,name:j.name,conclusion:j.conclusion,
                 full_jvm: j.steps.find(s=>s.name === 'Final full JVM verification')?.conclusion})),
-              build_job_id: job?.id, abi: 'armeabi-v7a', version: '2.3.13-v2-armv7',
+              build_job_id: job?.id, abi: 'armeabi-v7a', version: '2.3.14-v2-armv7',
               apk: 'V2App-v2-android-armeabi-v7a.apk',
               apk_sha256: digest('delivery/V2App-v2-android-armeabi-v7a.apk'),
               native: Object.fromEntries(fs.readdirSync('V2rayNG/app/libs/armeabi-v7a')

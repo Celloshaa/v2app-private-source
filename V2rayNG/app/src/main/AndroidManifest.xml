@@ -123,6 +123,9 @@
             android:name=".ui.bypass.ConnectionLabActivity"
             android:exported="false" />
         <activity
+            android:name=".ui.bypass.ConnectionCenterActivity"
+            android:exported="false" />
+        <activity
             android:name=".ui.server.ServerGroupActivity"
             android:exported="false"
             android:windowSoftInputMode="stateUnchanged|adjustResize" />

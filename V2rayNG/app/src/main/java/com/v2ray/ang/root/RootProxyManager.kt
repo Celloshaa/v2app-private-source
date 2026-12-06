@@ -48,9 +48,9 @@ object RootProxyManager {
         "::1/128", "fe80::/10", "fc00::/7", "ff00::/8"
     )
 
-    fun start(context: Context): Boolean {
+    fun start(context: Context, ipv6Override: Boolean? = null): Boolean {
         teardown(context)
-        val script = buildTun2socksSetup(context) ?: return false
+        val script = buildTun2socksSetup(context, ipv6Override = ipv6Override) ?: return false
         val result = RootShell.runScript(context, "setup_rules.sh", script)
         if (!result.success) {
             LogUtil.e(AppConfig.TAG, "RootProxyManager: setup failed, rolling back:\n${result.output}")
@@ -103,6 +103,7 @@ object RootProxyManager {
         context: Context,
         captureDeviceTraffic: Boolean = true,
         forceLanShare: Boolean = false,
+        ipv6Override: Boolean? = null,
     ): String? {
         val bin = File(context.applicationInfo.nativeLibraryDir, AppConfig.ROOT_TUN2SOCKS_BIN)
         if (!bin.exists()) {
@@ -122,7 +123,7 @@ object RootProxyManager {
         val logFile = File(runDir, "tun2socks.log").absolutePath
         val cfgFile = File(runDir, "tun2socks.yml")
         val oomGuardPid = File(runDir, "oomguard.pid").absolutePath
-        val ipv6 = MmkvManager.decodeSettingsBool(AppConfig.PREF_IPV6_ENABLED)
+        val ipv6 = ipv6Override ?: MmkvManager.decodeSettingsBool(AppConfig.PREF_IPV6_ENABLED)
         val lanShare = forceLanShare || MmkvManager.decodeSettingsBool(AppConfig.PREF_ROOT_LAN_SHARING)
         val corePid = Process.myPid()
 

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name" translatable="false">v2rayNG</string>
+    <string name="app_name" translatable="false">V2App</string>
     <string name="app_widget_name">Switch</string>
     <string name="app_tile_name">Switch</string>
     <string name="app_tile_first_use">Add a profile in the app before using this feature.</string>
@@ -595,4 +595,23 @@
     <string name="parity_new_profile">New custom profile</string>
     <string name="parity_profile_json">Validated profile JSON</string>
     <string name="parity_save">Save profile</string>
+    <string name="v2_connection_center">Connection Center · Normal / Zapret2 / SlipNet</string>
+    <string name="v2_add_slipnet">Add SlipNet</string>
+    <string name="v2_center_hint">Test each configuration under its Normal and Zapret2 conditions, then connect a passing condition. SlipNet needs its own SlipNet profile; VLESS links remain VLESS.</string>
+    <string name="v2_normal">Normal · four conditions</string>
+    <string name="v2_zapret">Zapret2</string>
+    <string name="v2_slipnet">SlipNet · native tunnel</string>
+    <string name="v2_test_all">Test all connections</string>
+    <string name="v2_connect_best">Connect best</string>
+    <string name="v2_connect">Connect</string>
+    <string name="v2_stop">Stop connection</string>
+    <string name="v2_test">Smart Test</string>
+    <string name="v2_details">Domains / custom Zapret2 profiles</string>
+    <string name="v2_no_profiles">Import your configurations, or add a SlipNet profile.</string>
+    <string name="v2_not_tested">Not tested</string>
+    <string name="v2_live">CONNECTED</string>
+    <string name="v2_slipnet_tools">Edit SlipNet / scan resolver</string>
+    <string name="v2_probe_hint">Smart Test checks isolated SOCKS egress. IPv6 tunnel settings take effect when connecting; a PASS is not a live connection.</string>
+    <string name="v2_test_condition">Smart Test %1$s · %2$s</string>
+    <string name="v2_connect_condition">Connect %1$s · %2$s</string>
 </resources>
