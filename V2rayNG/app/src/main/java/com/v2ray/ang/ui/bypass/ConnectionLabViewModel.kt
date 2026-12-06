@@ -59,7 +59,7 @@ class ConnectionLabViewModel(application: Application) : AndroidViewModel(applic
     private var requestId: String? = null
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.getStringExtra(MessageHelper.EXTRA_REQUEST_ID) != requestId || requestId == null) return
+            if (intent == null || requestId == null || intent.getStringExtra(MessageHelper.EXTRA_REQUEST_ID) != requestId) return
             if (intent.getIntExtra("key", 0) != AppConfig.MSG_CONNECTION_LAB_RESULT) return
             val result = intent.serializable<ConnectionLabResult>("content") ?: return
             requestId = null
