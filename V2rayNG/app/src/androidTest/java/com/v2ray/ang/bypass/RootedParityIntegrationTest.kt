@@ -47,6 +47,7 @@ class RootedParityIntegrationTest {
     private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Before fun configureDeterministicRouting() {
+        requireAppRoot()
         File(context.filesDir, "v2app-runtime-events.jsonl").delete()
         ConnectionRouteState.clearLive()
         MmkvManager.encodeRoutingRulesets(mutableListOf(RulesetItem(id = "ci-disabled", enabled = false)))
@@ -65,7 +66,6 @@ class RootedParityIntegrationTest {
     private fun journal(): String = File(context.filesDir, "v2app-runtime-events.jsonl").takeIf { it.isFile }?.readText().orEmpty()
 
     @Test fun rootedLifecycleRollbackAndCleanup() {
-        requireAppRoot()
         HttpFixture().use { http ->
             val good = "ci-accepted"
             val bad = "ci-rejected"
@@ -191,7 +191,6 @@ class RootedParityIntegrationTest {
     }
 
     @Test fun customProfilesPersistAndNativeWorkersRespectOwnership() {
-        requireAppRoot()
         val builtIn = requireNotNull(Zapret2ProfileManager.find(Zapret2ProfileManager.TLS_GENERIC_ID))
         val custom = builtIn.copy(id = "custom:zapret2:ci", name = "CI custom", repeats = 2)
         assertTrue(Zapret2ProfileManager.saveCustom(custom).success)
@@ -227,7 +226,6 @@ class RootedParityIntegrationTest {
     }
 
     @Test fun slipnetRealReadinessTasksAndWorkerDeath() {
-        requireAppRoot()
         val fields = mutableListOf("18", "ssh", "CI SlipNet", "127.0.0.1", "", "0", "30", "bbr", "10880", "127.0.0.1", "0", "",
             "", "", "1", "v2app-ci", "ci-transport-only", "22222", "", "127.0.0.1")
         val raw = "slipnet://" + Base64.getEncoder().encodeToString(fields.joinToString("|").toByteArray())
@@ -310,13 +308,20 @@ class RootedParityIntegrationTest {
 
     private fun requireAppRoot() {
         if (RootManager.isRootAvailable(forceRefresh = true)) return
-        val candidates = System.getenv("PATH").orEmpty().split(':').map { File(it, "su") }
-            .filter { it.exists() }.joinToString { file ->
+        val pid = android.os.Process.myPid()
+        val command = "su -c 'setenforce 0; nsenter -t $pid -m -- mount --bind /data/local/tmp/v2app-ci-su /system/xbin/su; nsenter -t $pid -m -- ls -ldZ /system/xbin /system/xbin/su; getenforce'"
+        val shell = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command).use {
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(it).bufferedReader().readText()
+        }
+        if (RootManager.isRootAvailable(forceRefresh = true)) return
+        val appPath = System.getenv("PATH").orEmpty()
+        val candidates = (appPath.split(':').map { File(it, "su") } + File("/system/xbin/su")).distinct()
+            .joinToString { file -> runCatching {
                 val stat = android.system.Os.stat(file.path)
                 "${file.path}: executable=${file.canExecute()} mode=${Integer.toOctalString(stat.st_mode)} inode=${stat.st_ino}"
-            }
+            }.getOrElse { "${file.path}: $it" } }
         val status = File("/proc/self/status").readLines().filter { it.startsWith("NoNewPrivs:") || it.startsWith("Uid:") }
-        fail("Actual app su uid must be 0; $candidates; $status; mount=${android.system.Os.readlink("/proc/self/ns/mnt")}")
+        fail("Actual app su uid must be 0; PATH=$appPath; $candidates; $status; shell=$shell; mount=${android.system.Os.readlink("/proc/self/ns/mnt")}")
     }
 
     private fun root(command: String): RootShell.Result = RootShell.runScript(context, "ci-probe.sh", command)
