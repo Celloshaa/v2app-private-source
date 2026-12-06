@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -euo pipefail
+adb root
+adb wait-for-device
+adb shell setenforce 0
+# Bind a genuine setuid root bridge over the image's su. Production still uses Magisk/su.
+# Mount namespace is shared by the debuggable, disposable emulator.
+CLANG="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang"
+"$CLANG" -O2 .github/android-ci/su-bridge.c -o "$RUNNER_TEMP/ci-su"
+adb push "$RUNNER_TEMP/ci-su" /data/local/tmp/v2app-ci-su
+adb shell chown 0:0 /data/local/tmp/v2app-ci-su
+adb shell chmod 4755 /data/local/tmp/v2app-ci-su
+SU_PATH="$(adb shell 'command -v su' | tr -d '\r')"
+test -n "$SU_PATH"
+adb shell mount --bind /data/local/tmp/v2app-ci-su "$SU_PATH"
+adb shell mount -o remount,bind,suid "$SU_PATH"
+test "$(adb shell "su -c 'id -u'" | tr -d '\r')" = 0
+adb shell "su -c 'id; test -c /dev/net/tun; iptables -t mangle -L >/dev/null'"
+# Real local SSH transport for the packaged SlipNet CLI (disposable credentials).
+sudo apt-get install -y openssh-server
+sudo useradd -m -s /bin/bash v2app-ci
+printf 'v2app-ci:ci-transport-only\n' | sudo chpasswd
+sudo mkdir -p /run/sshd
+cat > "$RUNNER_TEMP/v2app-sshd.conf" <<CONFIG
+Port 22222
+ListenAddress 127.0.0.1
+HostKey /etc/ssh/ssh_host_ed25519_key
+PasswordAuthentication yes
+KbdInteractiveAuthentication no
+UsePAM no
+AllowUsers v2app-ci
+PidFile $RUNNER_TEMP/v2app-sshd.pid
+CONFIG
+sudo /usr/sbin/sshd -f "$RUNNER_TEMP/v2app-sshd.conf"
+adb reverse tcp:22222 tcp:22222
+cd V2rayNG
+./gradlew --build-cache -PABI_FILTERS=x86_64 connectedFdroidDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.v2ray.ang.bypass.RootedParityIntegrationTest,com.v2ray.ang.bypass.ConnectionLabUiIntegrationTest

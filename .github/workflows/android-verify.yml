@@ -1,4 +1,5 @@
 name: Android targeted verify
+run-name: Android verification · ${{ inputs.scope }} · ${{ github.sha }}
 
 on:
   workflow_dispatch:
@@ -6,25 +7,51 @@ on:
       scope:
         description: Verification boundary
         type: choice
-        options: [contracts, full]
+        options: [contracts, runtime, full, canonical]
         default: contracts
+      verification_run_id:
+        description: Exact-SHA successful full verification run (canonical only)
+        type: string
+        default: ''
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: android-targeted-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   verify:
-    name: Android Windows-v2 parity contracts and APK
+    name: Android ${{ inputs.scope }} gate
     runs-on: ubuntu-24.04
     timeout-minutes: 60
 
     steps:
       - name: Checkout V2App source
         uses: actions/checkout@v7
+
+      - name: Require existing exact-SHA full verification for canonical build
+        if: inputs.scope == 'canonical'
+        uses: actions/github-script@v8
+        env:
+          PROOF_RUN: ${{ inputs.verification_run_id }}
+        with:
+          script: |
+            const id = Number(process.env.PROOF_RUN);
+            if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Verification run is required');
+            const {data: run} = await github.rest.actions.getWorkflowRun({...context.repo, run_id: id});
+            if (run.head_sha !== context.sha || run.conclusion !== 'success' ||
+                run.path !== '.github/workflows/android-verify.yml' ||
+                !run.display_title.startsWith('Android verification · full ·')) {
+              throw new Error('Canonical build requires a green full matrix for this exact SHA');
+            }
+            const {data: existing} = await github.rest.actions.listWorkflowRuns({...context.repo,
+              workflow_id: 'android-verify.yml', head_sha: context.sha, per_page: 100});
+            if (existing.workflow_runs.some(r => r.id !== context.runId &&
+                r.display_title.startsWith('Android verification · canonical ·') && r.conclusion === 'success')) {
+              throw new Error('Canonical artifact already exists; retain and promote its bytes');
+            }
 
       - name: Checkout pinned AndroidLibXrayLite
         uses: actions/checkout@v7
@@ -88,9 +115,6 @@ jobs:
           set -euo pipefail
           echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --channel=0 --install "ndk;30.0.16248370"
           echo "NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
-          sed -i '10i\
-          \
-              ndkVersion = "30.0.16248370"' V2rayNG/app/build.gradle.kts
 
       - name: Restore pinned Zapret2 Android payload cache
         if: inputs.scope != 'contracts'
@@ -195,7 +219,6 @@ jobs:
           }
 
           build_zapret2 armeabi-v7a armv7a-linux-androideabi -mthumb 'cc -m32' ''
-          build_zapret2 arm64-v8a aarch64-linux-android '' cc '-Wl,-z,max-page-size=16384'
           build_zapret2 x86_64 x86_64-linux-android '' cc ''
 
           file V2rayNG/app/libs/*/libzapret2_nfqws.so
@@ -274,8 +297,18 @@ jobs:
           go-version-file: SlipNet/cli/go.mod
           cache-dependency-path: SlipNet/cli/go.sum
 
-      - name: Build pinned SlipNet CLI payloads
+      - name: Restore pinned SlipNet executable cache
         if: inputs.scope != 'contracts'
+        id: slipnet-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            V2rayNG/app/libs/armeabi-v7a/libslipnet_exec.so
+            V2rayNG/app/libs/x86_64/libslipnet_exec.so
+          key: slipnet-android-linux-94b255f3-v1
+
+      - name: Build pinned SlipNet CLI payloads
+        if: inputs.scope != 'contracts' && steps.slipnet-cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -283,13 +316,21 @@ jobs:
           mkdir -p             V2rayNG/app/libs/arm64-v8a             V2rayNG/app/libs/armeabi-v7a             V2rayNG/app/libs/x86_64
 
           pushd SlipNet/cli
-          CGO_ENABLED=0 GOOS=linux GOARCH=arm64             go build -trimpath -ldflags="-s -w -X main.version=v2.5.5"             -o "$GITHUB_WORKSPACE/V2rayNG/app/libs/arm64-v8a/libslipnet_exec.so" .
           CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7             go build -trimpath -ldflags="-s -w -X main.version=v2.5.5"             -o "$GITHUB_WORKSPACE/V2rayNG/app/libs/armeabi-v7a/libslipnet_exec.so" .
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64             go build -trimpath -ldflags="-s -w -X main.version=v2.5.5"             -o "$GITHUB_WORKSPACE/V2rayNG/app/libs/x86_64/libslipnet_exec.so" .
           popd
 
           file V2rayNG/app/libs/*/libslipnet_exec.so
           sha256sum V2rayNG/app/libs/*/libslipnet_exec.so
+
+      - name: Save pinned SlipNet executable cache
+        if: inputs.scope != 'contracts' && steps.slipnet-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            V2rayNG/app/libs/armeabi-v7a/libslipnet_exec.so
+            V2rayNG/app/libs/x86_64/libslipnet_exec.so
+          key: slipnet-android-linux-94b255f3-v1
 
       - name: Setup Java
         uses: actions/setup-java@v6.1.0
@@ -298,51 +339,137 @@ jobs:
           java-version: '21'
           cache: gradle
 
-      - name: Run focused Windows-v2 parity unit tests
-        working-directory: V2rayNG
+      - name: Initialize hosted Gradle environment
         shell: bash
         run: |
-          set -euo pipefail
-          echo "sdk.dir=$ANDROID_HOME" > local.properties
-          chmod 755 gradlew
-          ./gradlew testFdroidDebugUnitTest \
+          echo "sdk.dir=$ANDROID_HOME" > V2rayNG/local.properties
+          chmod 755 V2rayNG/gradlew
+
+      - name: Preserve private CI install signing identity
+        if: inputs.scope != 'contracts'
+        uses: actions/cache@v6
+        with:
+          path: ~/.android/debug.keystore
+          key: v2app-android-private-ci-signing-v1
+
+      - name: Run smallest changed contracts
+        if: inputs.scope == 'contracts'
+        working-directory: V2rayNG
+        run: |
+          ./gradlew --build-cache testFdroidDebugUnitTest \
             --tests com.v2ray.ang.bypass.ConnectionParityContractTest \
             --tests com.v2ray.ang.bypass.RemainingParityContractTest
 
-      - name: Assemble unsigned fdroid release APKs
-        if: inputs.scope != 'contracts'
+      - name: Final full JVM verification
+        if: inputs.scope == 'full'
         working-directory: V2rayNG
-        shell: bash
+        run: ./gradlew --build-cache testFdroidDebugUnitTest
+
+      - name: ARMv7 ELF dependency and native execution boundary
+        if: inputs.scope == 'full'
+        run: bash .github/android-ci/armv7-boundary.sh
+
+      - name: Enable KVM for rooted integration
+        if: inputs.scope == 'runtime' || inputs.scope == 'full'
         run: |
-          set -euo pipefail
-          ./gradlew assembleFdroidRelease
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
 
-      - name: Verify ARMv7 and universal native parity payload packaging
-        if: inputs.scope != 'contracts'
-        shell: bash
+      - name: Preserve root-capable emulator state
+        if: inputs.scope == 'runtime' || inputs.scope == 'full'
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.android/avd
+            ~/.android/adb*
+          key: v2app-root-emulator-api35-google-x86_64-v1
+
+      - name: Rooted Android runtime acceptance
+        if: inputs.scope == 'runtime' || inputs.scope == 'full'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          avd-name: v2app-root
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -writable-system -no-snapshot-save
+          script: bash .github/android-ci/root-emulator.sh
+
+      - name: Preserve exact failed runtime evidence
+        if: failure() && (inputs.scope == 'runtime' || inputs.scope == 'full')
         run: |
-          set -euo pipefail
-          ARMV7_APK="$(find V2rayNG/app/build/outputs/apk -type f -name '*armeabi-v7a*.apk' | head -n 1)"
-          UNIVERSAL_APK="$(find V2rayNG/app/build/outputs/apk -type f -name '*universal*.apk' | head -n 1)"
-          test -n "$ARMV7_APK"
-          test -n "$UNIVERSAL_APK"
+          adb logcat -d -t 2000 > "$RUNNER_TEMP/android-runtime.log" || true
+          cat V2rayNG/app/build/outputs/androidTest-results/connected/*/*.xml 2>/dev/null | tail -c 12000 || true
+          tail -n 150 "$RUNNER_TEMP/android-runtime.log"
 
-          unzip -l "$ARMV7_APK" | grep -F 'lib/armeabi-v7a/libslipnet_exec.so'
-          unzip -l "$ARMV7_APK" | grep -F 'lib/armeabi-v7a/libzapret2_nfqws.so'
-          unzip -l "$ARMV7_APK" | grep -F 'assets/zapret2/zapret-lib.lua'
-          unzip -l "$ARMV7_APK" | grep -F 'assets/zapret2/zapret-antidpi.lua'
+      - name: Build canonical signed ARMv7 APK once
+        if: inputs.scope == 'canonical'
+        working-directory: V2rayNG
+        run: ./gradlew --build-cache -PABI_FILTERS=armeabi-v7a assembleFdroidRelease
 
-          unzip -l "$UNIVERSAL_APK" | grep -F 'lib/armeabi-v7a/libslipnet_exec.so'
-          unzip -l "$UNIVERSAL_APK" | grep -F 'lib/armeabi-v7a/libzapret2_nfqws.so'
-          unzip -l "$UNIVERSAL_APK" | grep -F 'lib/x86_64/libslipnet_exec.so'
-          unzip -l "$UNIVERSAL_APK" | grep -F 'lib/x86_64/libzapret2_nfqws.so'
-          unzip -l "$UNIVERSAL_APK" | grep -F 'assets/zapret2/zapret-lib.lua'
-          unzip -l "$UNIVERSAL_APK" | grep -F 'assets/zapret2/zapret-antidpi.lua'
+      - name: Inspect retained canonical package and signature
+        if: inputs.scope == 'canonical'
+        run: bash .github/android-ci/package.sh
 
-          file V2rayNG/app/libs/armeabi-v7a/libzapret2_nfqws.so
-          file V2rayNG/app/libs/x86_64/libzapret2_nfqws.so
-          sha256sum \
-            V2rayNG/app/libs/armeabi-v7a/libzapret2_nfqws.so \
-            V2rayNG/app/libs/x86_64/libzapret2_nfqws.so \
-            "$ARMV7_APK" \
-            "$UNIVERSAL_APK"
+      - name: Record exact source verification build and native provenance
+        if: inputs.scope == 'canonical'
+        uses: actions/github-script@v8
+        env:
+          PROOF_RUN: ${{ inputs.verification_run_id }}
+        with:
+          script: |
+            const fs = require('fs');
+            const crypto = require('crypto');
+            const digest = path => crypto.createHash('sha256').update(fs.readFileSync(path)).digest('hex');
+            const {data} = await github.rest.actions.listJobsForWorkflowRun({...context.repo, run_id: context.runId});
+            const job = data.jobs.find(j => j.name === 'Android canonical gate');
+            const proof = {source_sha: context.sha, workflow: context.workflow,
+              verification_run_id: Number(process.env.PROOF_RUN), build_run_id: context.runId,
+              build_job_id: job?.id, abi: 'armeabi-v7a', version: '2.3.13-v2-armv7',
+              apk: 'V2App-v2-android-armeabi-v7a.apk',
+              apk_sha256: digest('delivery/V2App-v2-android-armeabi-v7a.apk'),
+              native: Object.fromEntries(fs.readdirSync('V2rayNG/app/libs/armeabi-v7a')
+                .filter(p=>p.endsWith('.so')).map(p=>[p,digest('V2rayNG/app/libs/armeabi-v7a/'+p)])),
+              baseline_evidence_run: 46866701321,
+              root_boundary: 'API35 google_apis x86_64 with verified uid0 CI su bridge',
+              arm_boundary: 'ELF32 ARM, linker/dependencies, QEMU SlipNet CLI execution',
+              residuals: ['Owner Magisk/vendor kernel and DNS tunnel endpoint/network require device acceptance',
+                'Windows private default seed data is absent; optional seed policy is implemented']};
+            fs.writeFileSync('delivery/provenance.json', JSON.stringify(proof,null,2)+'\n');
+            await core.summary.addRaw(JSON.stringify(proof,null,2)).write();
+
+      - name: Retain final canonical APK and provenance
+        if: inputs.scope == 'canonical'
+        id: canonical-artifact
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: V2App-v2-android-armeabi-v7a-${{ github.sha }}
+          path: delivery/
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Retain exact APK through private draft Release if artifact storage is unavailable
+        if: inputs.scope == 'canonical' && steps.canonical-artifact.outcome == 'failure'
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const fs = require('fs');
+            const {data: release} = await github.rest.repos.createRelease({...context.repo,
+              tag_name: 'android-armv7-'+context.sha, target_commitish: context.sha,
+              name: 'V2App Android ARMv7 '+context.sha.slice(0,12), draft: true,
+              body: 'Exact verified owner APK. See provenance.json and SHA256SUMS; these bytes were built once.'});
+            for (const name of fs.readdirSync('delivery')) {
+              const {data: asset} = await github.rest.repos.uploadReleaseAsset({...context.repo,
+                release_id: release.id, name, data: fs.readFileSync('delivery/'+name)});
+              core.info(JSON.stringify({release_id:release.id, asset_id:asset.id, name, size:asset.size}));
+            }
+            await core.summary.addLink('Retained exact canonical APK',release.html_url).write();
+
+      - name: Record retained Actions artifact identity
+        if: inputs.scope == 'canonical' && steps.canonical-artifact.outcome == 'success'
+        run: |
+          echo 'Artifact ID: ${{ steps.canonical-artifact.outputs.artifact-id }}' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Artifact transport digest: ${{ steps.canonical-artifact.outputs.artifact-digest }}' >> "$GITHUB_STEP_SUMMARY"
