@@ -29,6 +29,7 @@ jobs:
         uses: actions/download-artifact@v5
         with:
           artifact-ids: '15998027976'
+          merge-multiple: true
           run-id: '47674994307'
           github-token: ${{ github.token }}
           path: retained
