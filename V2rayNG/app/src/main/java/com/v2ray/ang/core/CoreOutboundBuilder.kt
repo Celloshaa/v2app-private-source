@@ -39,7 +39,9 @@ object CoreOutboundBuilder {
         outbound ?: return null
         val earlyData = PrivateDefaultRuntimePolicy.wsEarlyData(profileItem)
         if (earlyData > 0) {
-            outbound.streamSettings?.wsSettings = outbound.streamSettings?.wsSettings?.copy(maxEarlyData = earlyData)
+            outbound.streamSettings?.wsSettings = outbound.streamSettings?.wsSettings?.let {
+                it.copy(path = PrivateDefaultRuntimePolicy.wsPathWithEarlyData(it.path, earlyData))
+            }
         }
         val ret = updateOutboundWithGlobalSettings(outbound)
         if (!ret) return null

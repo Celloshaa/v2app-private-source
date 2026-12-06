@@ -169,7 +169,6 @@ data class V2rayConfig(
                 var path: String? = null,
                 var host: String? = null,
                 var headers: Map<String, String>? = null,
-                val maxEarlyData: Int? = null,
                 val useBrowserForwarding: Boolean? = null,
                 val acceptProxyProtocol: Boolean? = null
             )

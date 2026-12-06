@@ -48,6 +48,13 @@ class RemainingParityContractTest {
         assertFalse(identity.contains("secret"))
     }
 
+    @Test fun earlyDataUsesPinnedXrayPathContractWithoutChangingOtherParameters() {
+        assertEquals("/ws?ed=2048", PrivateDefaultRuntimePolicy.wsPathWithEarlyData("/ws", 2048))
+        assertEquals("/?ed=2560", PrivateDefaultRuntimePolicy.wsPathWithEarlyData(null, 2560))
+        assertEquals("/ws?token=a%2Fb&ed=2560#fragment",
+            PrivateDefaultRuntimePolicy.wsPathWithEarlyData("/ws?ed=1&token=a%2Fb&%65d=2#fragment", 2560))
+    }
+
     @Test fun staleRollbackCannotOverwriteNewStopOrSelection() {
         val guard = RouteSwitchGuard()
         val first = guard.begin()
