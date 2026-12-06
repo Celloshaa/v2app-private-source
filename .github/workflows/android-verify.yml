@@ -21,6 +21,10 @@ on:
         description: Already-green AndroidJUnitRunner class or class#method to exclude during focused iteration
         type: string
         default: ''
+      jvm_evidence_run_id:
+        description: Reuse green full JVM evidence after a CI-only ARM gate correction
+        type: string
+        default: ''
 
 permissions:
   contents: write
@@ -60,6 +64,27 @@ jobs:
                 r.display_title.startsWith('Android verification · canonical ·') && r.conclusion === 'success')) {
               throw new Error('Canonical artifact already exists; retain and promote its bytes');
             }
+
+      - name: Validate reusable full JVM evidence after CI-only correction
+        if: (inputs.scope == 'full' || inputs.scope == 'canonical') && inputs.jvm_evidence_run_id != ''
+        uses: actions/github-script@v8
+        env:
+          JVM_PROOF: ${{ inputs.jvm_evidence_run_id }}
+        with:
+          script: |
+            const run_id = Number(process.env.JVM_PROOF);
+            const {data: proof} = await github.rest.actions.getWorkflowRun({...context.repo,run_id});
+            if (proof.path !== '.github/workflows/android-verify.yml' ||
+                !proof.display_title.startsWith('Android verification · full ·')) throw new Error('Full JVM proof required');
+            const {data: jobs} = await github.rest.actions.listJobsForWorkflowRun({...context.repo,run_id});
+            if (!jobs.jobs.some(j => j.steps.some(s => s.name === 'Final full JVM verification' && s.conclusion === 'success')))
+              throw new Error('Prior full JVM suite must be green');
+            const {data: diff} = await github.request('GET /repos/{owner}/{repo}/compare/{basehead}', {...context.repo,
+              basehead: proof.head_sha+'...'+context.sha});
+            if (!['ahead','identical'].includes(diff.status) || diff.files.some(f =>
+                !['.github/workflows/android-verify.yml','.github/android-ci/armv7-boundary.sh'].includes(f.filename)))
+              throw new Error('JVM evidence reuse permits only CI ARM-script/workflow changes');
+            core.info('Unchanged Android source: reuse green full JVM run '+run_id+' SHA '+proof.head_sha);
 
       - name: Checkout pinned AndroidLibXrayLite
         uses: actions/checkout@v7
@@ -374,7 +399,7 @@ jobs:
             --tests com.v2ray.ang.bypass.RemainingParityContractTest
 
       - name: Final full JVM verification
-        if: inputs.scope == 'full'
+        if: inputs.scope == 'full' && inputs.jvm_evidence_run_id == ''
         working-directory: V2rayNG
         run: ./gradlew --build-cache testFdroidDebugUnitTest
 
@@ -493,6 +518,7 @@ jobs:
         uses: actions/github-script@v8
         env:
           PROOF_RUN: ${{ inputs.verification_run_id }}
+          JVM_PROOF: ${{ inputs.jvm_evidence_run_id }}
         with:
           script: |
             const fs = require('fs');
@@ -502,9 +528,14 @@ jobs:
             const job = data.jobs.find(j => j.name === 'Android canonical gate');
             const {data: proofRun} = await github.rest.actions.getWorkflowRun({...context.repo, run_id: Number(process.env.PROOF_RUN)});
             const {data: proofJobs} = await github.rest.actions.listJobsForWorkflowRun({...context.repo, run_id: Number(process.env.PROOF_RUN)});
+            const jvmRun = Number(process.env.JVM_PROOF || process.env.PROOF_RUN);
+            const {data: jvmJobs} = await github.rest.actions.listJobsForWorkflowRun({...context.repo, run_id: jvmRun});
             const proof = {source_sha: context.sha, workflow: context.workflow, workflow_id: proofRun.workflow_id,
               verification_jobs: proofJobs.jobs.map(j=>({id:j.id,name:j.name,conclusion:j.conclusion})),
               verification_run_id: Number(process.env.PROOF_RUN), build_run_id: context.runId,
+              jvm_verification_run_id: jvmRun,
+              jvm_verification_jobs: jvmJobs.jobs.map(j=>({id:j.id,name:j.name,conclusion:j.conclusion,
+                full_jvm: j.steps.find(s=>s.name === 'Final full JVM verification')?.conclusion})),
               build_job_id: job?.id, abi: 'armeabi-v7a', version: '2.3.13-v2-armv7',
               apk: 'V2App-v2-android-armeabi-v7a.apk',
               apk_sha256: digest('delivery/V2App-v2-android-armeabi-v7a.apk'),
