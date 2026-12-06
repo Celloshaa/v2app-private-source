@@ -380,6 +380,12 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      - name: Compile Android instrumentation before emulator startup
+        if: inputs.scope == 'runtime' || inputs.scope == 'full'
+        timeout-minutes: 10
+        working-directory: V2rayNG
+        run: ./gradlew --build-cache -PABI_FILTERS=x86_64 assembleFdroidDebug assembleFdroidDebugAndroidTest
+
       - name: Preserve root-capable emulator state
         if: inputs.scope == 'runtime' || inputs.scope == 'full'
         uses: actions/cache@v6
@@ -391,6 +397,7 @@ jobs:
 
       - name: Rooted Android runtime acceptance
         if: inputs.scope == 'runtime' || inputs.scope == 'full'
+        timeout-minutes: 12
         env:
           ANDROID_TEST_FILTER: ${{ inputs.scope == 'full' && 'com.v2ray.ang.bypass.RootedParityIntegrationTest,com.v2ray.ang.bypass.ConnectionLabUiIntegrationTest' || inputs.runtime_filter }}
         uses: reactivecircus/android-emulator-runner@v2

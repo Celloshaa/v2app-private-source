@@ -1,5 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
+ADB_BIN="$(command -v adb)"
+adb() { timeout --kill-after=5s 20s "$ADB_BIN" "$@"; }
+runtime_diagnostics() {
+  result=$?
+  if [ "$result" -ne 0 ]; then
+    adb logcat -d -t 1500 > "$RUNNER_TEMP/android-runtime.log" || true
+    tail -n 120 "$RUNNER_TEMP/android-runtime.log"
+  fi
+  exit "$result"
+}
+trap runtime_diagnostics EXIT
+echo 'Runtime boundary: root adapter'
 adb root
 adb wait-for-device
 adb shell setenforce 0
@@ -17,6 +29,7 @@ adb shell mount -o remount,bind,suid "$SU_PATH"
 test "$(adb shell "su -c 'id -u'" | tr -d '\r')" = 0
 adb shell "su -c 'id; test -c /dev/net/tun; iptables -t mangle -L >/dev/null'"
 # Real local SSH transport for the packaged SlipNet CLI (disposable credentials).
+echo 'Runtime boundary: owned SSH fixture'
 sudo apt-get install -y openssh-server
 sudo useradd -m -s /bin/bash v2app-ci
 printf 'v2app-ci:ci-transport-only\n' | sudo chpasswd
@@ -34,10 +47,12 @@ CONFIG
 sudo /usr/sbin/sshd -f "$RUNNER_TEMP/v2app-sshd.conf"
 adb reverse tcp:22222 tcp:22222
 cd V2rayNG
-./gradlew --build-cache -PABI_FILTERS=x86_64 connectedFdroidDebugAndroidTest \
+echo 'Runtime boundary: Android instrumentation'
+timeout --signal=INT --kill-after=20s 10m ./gradlew --build-cache -PABI_FILTERS=x86_64 connectedFdroidDebugAndroidTest \
   "-Pandroid.testInstrumentationRunnerArguments.class=${ANDROID_TEST_FILTER:-com.v2ray.ang.bypass.RootedParityIntegrationTest,com.v2ray.ang.bypass.ConnectionLabUiIntegrationTest}"
 
 # Exercise replacement/upgrade installation using the same signed debug bytes.
+echo 'Runtime boundary: replacement installation'
 APK="$(find app/build/outputs/apk/fdroid/debug -name '*x86_64*.apk' -print -quit)"
 test -n "$APK"
 adb install -r "$APK"
