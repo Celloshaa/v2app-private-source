@@ -46,6 +46,7 @@ import com.v2ray.ang.util.Utils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.ensureActive
@@ -121,7 +122,32 @@ object CoreServiceManager {
      * `registerReceiver(Context, BroadcastReceiver, IntentFilter, int)`.
      * Starts the V2Ray core service.
      */
-    fun startCoreLoop(vpnInterface: ParcelFileDescriptor?): Boolean {
+    /** Capture ownership before scheduling, so stop can invalidate a queued cold start. */
+    fun startCoreLoopAsync(onAccepted: () -> Unit = {}, onFailure: () -> Unit): Job {
+        stopping = false
+        val token = switchGuard.begin()
+        return operationScope.launch {
+            ensureActive()
+            if (startCoreLoop(null, token)) {
+                ensureActive()
+                if (!stopping && switchGuard.owns(token)) onAccepted()
+            } else {
+                ensureActive()
+                if (!stopping && switchGuard.owns(token)) onFailure()
+            }
+        }
+    }
+
+    fun cancelPendingStart() {
+        stopping = true
+        switchGuard.invalidate()
+        operationScope.coroutineContext.cancelChildren()
+        connectionTestScope.coroutineContext.cancelChildren()
+    }
+
+    fun startCoreLoop(vpnInterface: ParcelFileDescriptor?): Boolean = startCoreLoop(vpnInterface, null)
+
+    private fun startCoreLoop(vpnInterface: ParcelFileDescriptor?, queuedToken: Long?): Boolean {
         if (isRunning()) {
             LogUtil.w(AppConfig.TAG, "StartCore-Manager: Core already running")
             return false
@@ -133,8 +159,13 @@ object CoreServiceManager {
             return false
         }
 
-        stopping = false
-        val token = switchGuard.begin()
+        val token = if (queuedToken != null) {
+            if (stopping || !switchGuard.owns(queuedToken)) return false
+            queuedToken
+        } else {
+            stopping = false
+            switchGuard.begin()
+        }
         val expectedSelection = MmkvManager.getSelectServer()
         val expectedIntent = selectionIntent(expectedSelection)
         val previous = readAcceptedRoute(service)?.takeIf { it.mode == runtimeMode() }
@@ -386,11 +417,8 @@ object CoreServiceManager {
      * @return True if the core was stopped successfully, false otherwise.
      */
     fun stopCoreLoop(): Boolean {
-        stopping = true
-        switchGuard.invalidate()
+        cancelPendingStart()
         acceptedRoute = null
-        operationScope.coroutineContext.cancelChildren()
-        connectionTestScope.coroutineContext.cancelChildren()
         ConnectionRouteState.clearLive()
         val service = getService() ?: return false
         acceptedRouteFile(service).delete()

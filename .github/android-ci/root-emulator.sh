@@ -8,7 +8,7 @@ runtime_diagnostics() {
   if [ "$result" -ne 0 ]; then
     python3 "$GITHUB_WORKSPACE/.github/android-ci/test-report.py" || true
     adb logcat -d -b crash || true
-    tail -n 160 "$RUNNER_TEMP/app-runtime.log" 2>/dev/null || true
+    tail -n 350 "$RUNNER_TEMP/app-runtime.log" 2>/dev/null || true
   fi
   exit "$result"
 }

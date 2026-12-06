@@ -48,6 +48,8 @@ class RootedParityIntegrationTest {
 
     @Before fun configureDeterministicRouting() {
         requireAppRoot()
+        MmkvManager.encodeSettings(AppConfig.PREF_LOGLEVEL, "debug")
+        com.v2ray.ang.util.LogUtil.refreshLogLevel()
         File(context.filesDir, "v2app-runtime-events.jsonl").delete()
         ConnectionRouteState.clearLive()
         MmkvManager.encodeRoutingRulesets(mutableListOf(RulesetItem(id = "ci-disabled", enabled = false)))
@@ -332,7 +334,7 @@ class RootedParityIntegrationTest {
             if (predicate()) return
             Thread.sleep(100)
         }
-        fail("Timed out waiting for $label")
+        fail("Timed out waiting for $label; journal=${journal().takeLast(3000)}")
     }
 
     private class HttpFixture : Closeable {
