@@ -45,12 +45,7 @@ class CoreRootService : Service(), ServiceControl {
         }
 
         // SOCKS/SlipNet readiness performs Java network I/O; service main threads forbid it.
-        setupJob = CoreServiceManager.startCoreLoopAsync(onAccepted = {
-            if (!RootProxyManager.start(this)) {
-                LogUtil.e(AppConfig.TAG, "StartCore-Root: failed to start root mode, stopping")
-                stopService()
-            }
-        }, onFailure = { stopService() })
+        setupJob = CoreServiceManager.startCoreLoopAsync(onFailure = { stopService() })
 
         return START_STICKY
     }

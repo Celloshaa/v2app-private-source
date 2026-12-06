@@ -38,6 +38,8 @@ import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.handler.SpeedtestManager
 import com.v2ray.ang.helper.MessageHelper
 import com.v2ray.ang.root.Zapret2RuntimeManager
+import com.v2ray.ang.root.RootProxyManager
+import com.v2ray.ang.service.CoreRootService
 import com.v2ray.ang.service.DialerNativeService
 import com.v2ray.ang.service.DialerWebviewService
 import com.v2ray.ang.service.NetworkMonitor
@@ -336,6 +338,13 @@ object CoreServiceManager {
         val acceptedDelay = validateCurrentEgress()
         if (acceptedDelay < 0) {
             error("Core egress acceptance failed")
+        }
+
+        // A root route is live only after its TUN, rules and helper are installed.
+        // Reloads retain the existing root owner; cold/crash restoration installs it anew.
+        if (service is CoreRootService && !isReload) {
+            check(!stopping && switchGuard.owns(token)) { "Root setup cancelled" }
+            check(RootProxyManager.start(service)) { "Root networking acceptance failed" }
         }
 
         check(!stopping && switchGuard.mayRestore(token, expectedSelection, MmkvManager.getSelectServer())) { "Route request superseded" }

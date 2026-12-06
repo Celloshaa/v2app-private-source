@@ -7,6 +7,8 @@ import androidx.core.content.ContextCompat
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.extension.isComplexType
+import com.v2ray.ang.enums.EConfigType
+import com.v2ray.ang.fmt.SlipNetFmt
 import com.v2ray.ang.extension.toast
 import com.v2ray.ang.extension.toastError
 import com.v2ray.ang.handler.MmkvManager
@@ -85,10 +87,14 @@ object LauncherManager {
                 error(context.getString(R.string.toast_config_file_invalid))
             }
 
-        if (!config.configType.isComplexType()
-            && !Utils.isValidUrl(config.server)
-            && !Utils.isPureIpAddress(config.server.orEmpty())
-        ) {
+        // SlipNet stores an opaque native URI, not a standalone host or web URL.
+        val validEndpoint = if (config.configType == EConfigType.SLIPNET) {
+            SlipNetFmt.isSupported(config.server)
+        } else {
+            config.configType.isComplexType() || Utils.isValidUrl(config.server) ||
+                Utils.isPureIpAddress(config.server.orEmpty())
+        }
+        if (!validEndpoint) {
             LogUtil.e(AppConfig.TAG, "LauncherManager: Invalid server configuration")
             error(context.getString(R.string.toast_config_file_invalid))
         }
