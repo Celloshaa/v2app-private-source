@@ -266,7 +266,8 @@ class RootedParityIntegrationTest {
             http.assertHealthy()
             MmkvManager.encodeSettings(AppConfig.PREF_LOGLEVEL, "debug")
             val uuid = "22222222-2222-2222-2222-222222222222"
-            controller.startLoop("""{"log":{"loglevel":"debug"},"inbounds":[{"listen":"127.0.0.1","port":19091,"protocol":"vless","settings":{"clients":[{"id":"$uuid"}],"decryption":"none"},"streamSettings":{"network":"ws","wsSettings":{"path":"/ci","host":"front.example.com"}}}],"outbounds":[{"protocol":"freedom"}]}""", 0)
+            // Pinned Xray blocks private VLESS targets by default. Allow only this owned fixture.
+            controller.startLoop("""{"log":{"loglevel":"debug"},"inbounds":[{"listen":"127.0.0.1","port":19091,"protocol":"vless","settings":{"clients":[{"id":"$uuid"}],"decryption":"none"},"streamSettings":{"network":"ws","wsSettings":{"path":"/ci","host":"front.example.com"}}}],"outbounds":[{"protocol":"freedom","settings":{"finalRules":[{"action":"allow","ip":["127.0.0.1/32"],"port":"${http.port}"}]}}]}""", 0)
             val id = "ci-domain"
             val node = ProfileItem.create(EConfigType.VLESS).apply {
                 server = "127.0.0.1"; serverPort = "19091"; password = uuid
