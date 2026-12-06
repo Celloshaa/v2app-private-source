@@ -7,7 +7,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: android-armv7-release-2.3.13
+  group: android-armv7-release-2.3.14
   cancel-in-progress: false
 
 jobs:
@@ -19,18 +19,18 @@ jobs:
         uses: actions/github-script@v8
         with:
           script: |
-            const {data: run} = await github.rest.actions.getWorkflowRun({...context.repo, run_id: 47674994307});
-            const {data: artifact} = await github.rest.actions.getArtifact({...context.repo, artifact_id: 15998027976});
-            if (run.conclusion !== 'success' || run.head_sha !== 'b2021647980eca716ca2e28f7cb2fa022f314e8a' ||
+            const {data: run} = await github.rest.actions.getWorkflowRun({...context.repo, run_id: 47693750390});
+            const {data: artifact} = await github.rest.actions.getArtifact({...context.repo, artifact_id: 16006825033});
+            if (run.conclusion !== 'success' || run.head_sha !== '19b21b920c9b87fb0960fc149ff7196b175310f5' ||
                 artifact.workflow_run.id !== run.id || artifact.expired)
               throw new Error('Accepted retained canonical artifact required');
 
       - name: Retrieve exact retained bytes without rebuilding
         uses: actions/download-artifact@v5
         with:
-          artifact-ids: '15998027976'
+          artifact-ids: '16006825033'
           merge-multiple: true
-          run-id: '47674994307'
+          run-id: '47693750390'
           github-token: ${{ github.token }}
           path: retained
 
@@ -40,25 +40,25 @@ jobs:
           script: |
             const fs = require('fs');
             const proof = JSON.parse(fs.readFileSync('retained/provenance.json', 'utf8'));
-            const sha = 'b2021647980eca716ca2e28f7cb2fa022f314e8a';
-            if (proof.source_sha !== sha || proof.build_run_id !== 47674994307 ||
-                proof.apk_sha256 !== 'b66e48ac4638e58cfc866fb271352e5eaeb5406244b841f782e6304b984f3cb9')
+            const sha = '19b21b920c9b87fb0960fc149ff7196b175310f5';
+            if (proof.source_sha !== sha || proof.build_run_id !== 47693750390 ||
+                proof.apk_sha256 !== '05233830d9fa7c13917148212810d4bbf1ffdc73994cb2a6068c5fb73d50ce68')
               throw new Error('Canonical provenance mismatch');
-            const tag = 'android-2.3.13-v2-armv7';
+            const tag = 'android-2.3.14-v2-armv7';
             let release;
             try {
               ({data: release} = await github.rest.repos.getReleaseByTag({...context.repo, tag}));
             } catch (error) {
               if (error.status !== 404) throw error;
               ({data: release} = await github.rest.repos.createRelease({...context.repo,
-                tag_name: tag, target_commitish: sha, name: 'V2App 2.3.13 — Android ARMv7', draft: true,
+                tag_name: tag, target_commitish: sha, name: 'V2App 2.3.14 — Android ARMv7', draft: true,
                 body: 'Download V2App-v2-android-armeabi-v7a.apk below and install it directly.\n\n'+
                   'Exact retained canonical APK; no rebuild or repackaging.\n\nSource: '+sha+
                   '\nSHA-256: '+proof.apk_sha256+
-                  '\nVerification: https://github.com/'+context.repo.owner+'/'+context.repo.repo+'/actions/runs/47674267954'+
-                  '\nCanonical build: https://github.com/'+context.repo.owner+'/'+context.repo.repo+'/actions/runs/47674994307'+
-                  '\nCanonical artifact ID: 15998027976'+
-                  '\n\nHosted rooted integration and ARM native/package checks passed. Physical handset/Magisk, owner network endpoints and spoken TalkBack require device acceptance. Private Windows seed data was unavailable.'}));
+                  '\nVerification: https://github.com/'+context.repo.owner+'/'+context.repo.repo+'/actions/runs/47692844952'+
+                  '\nCanonical build: https://github.com/'+context.repo.owner+'/'+context.repo.repo+'/actions/runs/47693750390'+
+                  '\nCanonical artifact ID: 16006825033'+
+                  '\n\nEnglish Connection Center exposes four Normal conditions, two built-in Zapret2 conditions and explicit SlipNet import/tools. Hosted rooted integration and ARM native/package checks passed. The nine supplied VLESS profiles were exercised once across six conditions; hosted results do not guarantee connectivity on the owner network. Physical Samsung/Magisk and spoken TalkBack require device acceptance. The actual private Windows SlipNet URI was not found; SlipNet lifecycle was tested with the real CLI fixture.'}));
             }
             const name = 'V2App-v2-android-armeabi-v7a.apk';
             const {data: assets} = await github.rest.repos.listReleaseAssets({...context.repo, release_id: release.id});
@@ -70,6 +70,7 @@ jobs:
                 headers: {'content-type': 'application/vnd.android.package-archive'}}));
             }
             if (asset.state !== 'uploaded') throw new Error('APK upload incomplete');
+            if (asset.digest !== 'sha256:'+proof.apk_sha256) throw new Error('Uploaded APK digest mismatch');
             await github.rest.repos.updateRelease({...context.repo, release_id: release.id, draft: false});
             core.info(JSON.stringify({release_id: release.id, asset_id: asset.id, url: asset.browser_download_url,
               source_sha: sha, apk_sha256: proof.apk_sha256}));
