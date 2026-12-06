@@ -1,0 +1,58 @@
+name: Diagnose retained APK installation
+on:
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v5
+        with:
+          artifact-ids: '15998027976'
+          merge-multiple: true
+          run-id: '47674994307'
+          github-token: ${{ github.token }}
+          path: retained
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'build-tools;37.0.0 platform-tools'
+          log-accepted-android-sdk-licenses: false
+      - name: Inspect retained manifest requirements
+        run: '$ANDROID_HOME/build-tools/37.0.0/aapt dump badging retained/V2App-v2-android-armeabi-v7a.apk'
+      - name: Enable KVM and ensure emulator space
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          bash .github/android-ci/emulator-storage.sh
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.android/avd
+            ~/.android/adb*
+            ${{ env.ANDROID_HOME }}/system-images/android-35/google_apis/x86_64
+          key: v2app-root-emulator-api35-google-x86_64-v2
+      - name: Install exact released ARMv7 APK through Android package manager
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          avd-name: v2app-root
+          force-avd-creation: false
+          disk-size: 6144M
+          emulator-boot-timeout: 300
+          pre-emulator-launch-script: bash .github/android-ci/emulator-storage.sh
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -writable-system -no-snapshot-save
+          script: |
+            adb shell getprop ro.product.cpu.abilist
+            adb shell getprop ro.build.version.release
+            adb uninstall com.v2ray.ang.fdroid || true
+            adb logcat -c
+            adb install --abi armeabi-v7a retained/V2App-v2-android-armeabi-v7a.apk > install-result.txt 2>&1 || { cat install-result.txt; adb logcat -d -s PackageManager PackageInstaller NativeLibraryHelper; exit 1; }
+            cat install-result.txt
+            adb shell dumpsys package com.v2ray.ang.fdroid | rg 'versionCode=|versionName=|primaryCpuAbi=|minSdk=|targetSdk='
