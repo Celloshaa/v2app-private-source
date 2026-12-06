@@ -18,7 +18,7 @@ adb root
 adb wait-for-device
 adb shell setenforce 0
 # Bind a genuine setuid root bridge over the image's su. Production still uses Magisk/su.
-# Mount namespace is shared by the debuggable, disposable emulator.
+# Install into init/zygote mount namespaces before Android forks the test app.
 CLANG="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang"
 "$CLANG" -O2 .github/android-ci/su-bridge.c -o "$RUNNER_TEMP/ci-su"
 adb push "$RUNNER_TEMP/ci-su" /data/local/tmp/v2app-ci-su
@@ -26,8 +26,17 @@ adb shell chown 0:0 /data/local/tmp/v2app-ci-su
 adb shell chmod 4755 /data/local/tmp/v2app-ci-su
 SU_PATH="$(adb shell 'command -v su' | tr -d '\r')"
 test -n "$SU_PATH"
-adb shell mount --bind /data/local/tmp/v2app-ci-su "$SU_PATH"
-adb shell mount -o remount,bind,suid "$SU_PATH"
+adb shell sh <<'ANDROID_ROOT'
+set -eu
+su_path="$(command -v su)"
+for root_pid in 1 $(pidof zygote zygote64 usap32 usap64); do
+  echo "CI root bridge namespace: pid=$root_pid $(readlink /proc/$root_pid/ns/mnt)"
+  nsenter -t "$root_pid" -m mount --bind /data/local/tmp/v2app-ci-su "$su_path"
+  nsenter -t "$root_pid" -m mount -o remount,bind,suid "$su_path"
+  nsenter -t "$root_pid" -m stat -c '%a %u:%g %d:%i %n' "$su_path"
+  test "$(nsenter -t "$root_pid" -m stat -c '%d:%i' "$su_path")" = "$(stat -c '%d:%i' /data/local/tmp/v2app-ci-su)"
+done
+ANDROID_ROOT
 test "$(adb shell "su -c 'id -u'" | tr -d '\r')" = 0
 adb shell "su -c 'id; test -c /dev/net/tun; iptables -t mangle -L >/dev/null'"
 # Real local SSH transport for the packaged SlipNet CLI (disposable credentials).
@@ -52,9 +61,16 @@ cd V2rayNG
 echo 'Runtime boundary: Android instrumentation'
 timeout --kill-after=5s 11m "$ADB_BIN" logcat -v threadtime -s com.v2ray.ang.fdroid:V GoLog:V TestRunner:V AndroidRuntime:E > "$RUNNER_TEMP/app-runtime.log" &
 app_log_pid=$!
+runner_args=()
+if [ -n "${ANDROID_TEST_FILTER:-}" ]; then
+  runner_args+=("-Pandroid.testInstrumentationRunnerArguments.class=$ANDROID_TEST_FILTER")
+fi
+if [ -n "${ANDROID_TEST_EXCLUDE:-}" ]; then
+  runner_args+=("-Pandroid.testInstrumentationRunnerArguments.notClass=$ANDROID_TEST_EXCLUDE")
+fi
 timeout --signal=INT --kill-after=20s 10m ./gradlew --build-cache -PABI_FILTERS=x86_64 connectedFdroidDebugAndroidTest \
-  -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true \
-  "-Pandroid.testInstrumentationRunnerArguments.class=${ANDROID_TEST_FILTER:-com.v2ray.ang.bypass.RootedParityIntegrationTest,com.v2ray.ang.bypass.ConnectionLabUiIntegrationTest}"
+  -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true "${runner_args[@]}"
+python3 "$GITHUB_WORKSPACE/.github/android-ci/test-report.py"
 
 # Exercise replacement/upgrade installation using the same signed debug bytes.
 if [ "${RUN_UPGRADE_ACCEPTANCE:-false}" = true ]; then

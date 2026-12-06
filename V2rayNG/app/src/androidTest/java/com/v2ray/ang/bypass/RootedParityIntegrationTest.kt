@@ -65,7 +65,7 @@ class RootedParityIntegrationTest {
     private fun journal(): String = File(context.filesDir, "v2app-runtime-events.jsonl").takeIf { it.isFile }?.readText().orEmpty()
 
     @Test fun rootedLifecycleRollbackAndCleanup() {
-        assertTrue("Actual app su uid must be 0", RootManager.isRootAvailable(forceRefresh = true))
+        requireAppRoot()
         HttpFixture().use { http ->
             val good = "ci-accepted"
             val bad = "ci-rejected"
@@ -191,7 +191,7 @@ class RootedParityIntegrationTest {
     }
 
     @Test fun customProfilesPersistAndNativeWorkersRespectOwnership() {
-        assertTrue(RootManager.isRootAvailable(forceRefresh = true))
+        requireAppRoot()
         val builtIn = requireNotNull(Zapret2ProfileManager.find(Zapret2ProfileManager.TLS_GENERIC_ID))
         val custom = builtIn.copy(id = "custom:zapret2:ci", name = "CI custom", repeats = 2)
         assertTrue(Zapret2ProfileManager.saveCustom(custom).success)
@@ -227,7 +227,7 @@ class RootedParityIntegrationTest {
     }
 
     @Test fun slipnetRealReadinessTasksAndWorkerDeath() {
-        assertTrue(RootManager.isRootAvailable(forceRefresh = true))
+        requireAppRoot()
         val fields = mutableListOf("18", "ssh", "CI SlipNet", "127.0.0.1", "", "0", "30", "bbr", "10880", "127.0.0.1", "0", "",
             "", "", "1", "v2app-ci", "ci-transport-only", "22222", "", "127.0.0.1")
         val raw = "slipnet://" + Base64.getEncoder().encodeToString(fields.joinToString("|").toByteArray())
@@ -306,6 +306,17 @@ class RootedParityIntegrationTest {
             assertTrue("tasks process result", done.await(45, TimeUnit.SECONDS))
             return requireNotNull(result)
         } finally { context.unregisterReceiver(receiver) }
+    }
+
+    private fun requireAppRoot() {
+        if (RootManager.isRootAvailable(forceRefresh = true)) return
+        val candidates = System.getenv("PATH").orEmpty().split(':').map { File(it, "su") }
+            .filter { it.exists() }.joinToString { file ->
+                val stat = android.system.Os.stat(file.path)
+                "${file.path}: executable=${file.canExecute()} mode=${Integer.toOctalString(stat.st_mode)} inode=${stat.st_ino}"
+            }
+        val status = File("/proc/self/status").readLines().filter { it.startsWith("NoNewPrivs:") || it.startsWith("Uid:") }
+        fail("Actual app su uid must be 0; $candidates; $status; mount=${android.system.Os.readlink("/proc/self/ns/mnt")}")
     }
 
     private fun root(command: String): RootShell.Result = RootShell.runScript(context, "ci-probe.sh", command)

@@ -4,7 +4,9 @@ Android delivery boundaries
 Use android-verify.yml with scope=contracts for changed JVM contracts, scope=runtime
 for rooted lifecycle and UI iteration, scope=full once after source/version freeze,
 and scope=canonical with verification_run_id set to that exact-SHA green full run.
-Use runtime_filter=class#method to repeat only a demonstrated failed runtime scope.
+Use runtime_filter=class#method to repeat only a demonstrated failed runtime scope,
+or runtime_exclude=class#method to retain green evidence while exercising the remaining cases.
+The full gate requires passing XML outcomes for all seven lifecycle/UI cases.
 Canonical consumes the evidence and never invokes the test suite. Its sole delivery
 ABI is armeabi-v7a. The signed release APK is retained with source/build/proof IDs,
 APK SHA-256, native hashes and signing certificate details. An existing successful

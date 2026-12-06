@@ -4,6 +4,7 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 reports = Path(os.environ["GITHUB_WORKSPACE"]) / "V2rayNG/app/build/outputs/androidTest-results/connected"
+outcomes = {}
 for path in sorted(reports.rglob("*.xml")):
     try:
         root = ET.parse(path).getroot()
@@ -12,6 +13,21 @@ for path in sorted(reports.rglob("*.xml")):
     for case in root.iter("testcase"):
         failures = case.findall("failure") + case.findall("error")
         state = "FAIL" if failures else "SKIP" if case.find("skipped") is not None else "PASS"
+        outcomes[(case.get('classname'), case.get('name'))] = state
         print(f"{state}: {case.get('classname')}#{case.get('name')}")
         for failure in failures:
             print((failure.text or failure.get("message", ""))[:2500])
+if os.environ.get("REQUIRE_FULL_RUNTIME") == "true":
+    package = "com.v2ray.ang.bypass."
+    required = {
+        (package + "RootedParityIntegrationTest", name) for name in (
+            "rootedLifecycleRollbackAndCleanup", "sharedProxyAndVpnSwitchStopContracts",
+            "customProfilesPersistAndNativeWorkersRespectOwnership", "slipnetRealReadinessTasksAndWorkerDeath",
+            "domainCandidateAcceptanceApplyAndStaleResultRejection")
+    } | {
+        (package + "ConnectionLabUiIntegrationTest", name) for name in (
+            "customFormPersistsReopensAndSupportsKeyboardActivationWithIme", "invalidInputAndSlipnetMaskingSurviveRecreation")
+    }
+    assert all(outcomes.get(test) == "PASS" for test in required), {
+        test: outcomes.get(test, "MISSING") for test in required if outcomes.get(test) != "PASS"
+    }

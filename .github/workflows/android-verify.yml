@@ -17,6 +17,10 @@ on:
         description: Exact-SHA successful full verification run (canonical only)
         type: string
         default: ''
+      runtime_exclude:
+        description: Already-green AndroidJUnitRunner class or class#method to exclude during focused iteration
+        type: string
+        default: ''
 
 permissions:
   contents: write
@@ -425,7 +429,9 @@ jobs:
         if: inputs.scope == 'runtime' || inputs.scope == 'full'
         timeout-minutes: 12
         env:
-          ANDROID_TEST_FILTER: ${{ inputs.scope == 'full' && 'com.v2ray.ang.bypass.RootedParityIntegrationTest,com.v2ray.ang.bypass.ConnectionLabUiIntegrationTest' || inputs.runtime_filter }}
+          ANDROID_TEST_FILTER: ${{ inputs.scope != 'full' && inputs.runtime_filter || '' }}
+          ANDROID_TEST_EXCLUDE: ${{ inputs.scope != 'full' && inputs.runtime_exclude || '' }}
+          REQUIRE_FULL_RUNTIME: ${{ inputs.scope == 'full' }}
           RUN_UPGRADE_ACCEPTANCE: ${{ inputs.scope == 'full' }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
