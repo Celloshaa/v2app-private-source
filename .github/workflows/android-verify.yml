@@ -542,6 +542,13 @@ jobs:
         working-directory: V2rayNG
         run: ./gradlew --build-cache -PABI_FILTERS=armeabi-v7a assembleFdroidRelease
 
+      - name: Retain generated device signing identity
+        if: inputs.scope == 'device' && steps.signing-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.android/debug.keystore
+          key: v2app-android-private-ci-signing-v1
+
       - name: Stage device-test ARMv7 APK
         if: inputs.scope == 'device'
         shell: bash
