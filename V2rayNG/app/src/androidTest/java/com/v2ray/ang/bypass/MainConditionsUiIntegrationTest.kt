@@ -76,7 +76,7 @@ class MainConditionsUiIntegrationTest {
     @Test fun plusMenuOffersSlipnetAsANormalProfileFamily() {
         ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java)).use {
             compose.onNodeWithContentDescription(context.getString(R.string.acc_add)).performClick()
-            compose.onNodeWithText(context.getString(R.string.v2_add_slipnet)).performClick()
+            compose.onAllNodesWithText(context.getString(R.string.v2_add_slipnet)).onLast().assertIsDisplayed().performClick()
             compose.waitUntil(10_000) { compose.onAllNodesWithText("SlipNet URI").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("SlipNet URI").assertIsDisplayed()
         }
