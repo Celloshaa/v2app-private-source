@@ -26,7 +26,7 @@ jobs:
             const {data:r}=await github.rest.actions.getWorkflowRun({...context.repo,run_id:Number('${{ inputs.source_run }}')});
             if(r.conclusion!=='success'||r.path!=='.github/workflows/android-verify.yml'||!r.display_title.includes('device')) throw new Error('A successful device build is required');
             core.exportVariable('COMPILED_SHA',r.head_sha);
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           run-id: ${{ inputs.source_run }}
