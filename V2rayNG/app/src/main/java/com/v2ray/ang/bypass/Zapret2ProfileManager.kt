@@ -74,13 +74,15 @@ object Zapret2ProfileManager {
         ),
         Zapret2ProfileDefinition(
             id = TLS_FAKE_R6_ID,
-            name = "Zapret2 · fake TLS r6",
+            name = "Zapret2 · fake TLS badseq r6",
             payload = "tls_client_hello",
             l7 = "tls",
             positions = "0,midsld",
             repeats = 6,
             ipId = "rnd",
-            luaDesync = listOf("fake:blob=fake_default_tls:repeats=6"),
+            // Keep the fake outside the server's receive window; an ordinary fake can
+            // become real TLS input and break the connection on the physical device.
+            luaDesync = listOf("fake:blob=fake_default_tls:tcp_seq=-10000:repeats=6"),
         ),
         Zapret2ProfileDefinition(
             id = TLS_FAKE_MD_ID,

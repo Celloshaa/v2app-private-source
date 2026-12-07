@@ -90,7 +90,7 @@ class RemainingParityContractTest {
         val fakeR6 = requireNotNull(Zapret2ProfileManager.find(Zapret2ProfileManager.TLS_FAKE_R6_ID))
         assertTrue(Zapret2ProfileManager.validate(fakeR6).success)
         assertEquals(
-            listOf("--payload=tls_client_hello", "--lua-desync=fake:blob=fake_default_tls:repeats=6"),
+            listOf("--payload=tls_client_hello", "--lua-desync=fake:blob=fake_default_tls:tcp_seq=-10000:repeats=6"),
             Zapret2ProfileManager.buildStrategyArguments(fakeR6),
         )
         val fakeMd = requireNotNull(Zapret2ProfileManager.find(Zapret2ProfileManager.TLS_FAKE_MD_ID))
