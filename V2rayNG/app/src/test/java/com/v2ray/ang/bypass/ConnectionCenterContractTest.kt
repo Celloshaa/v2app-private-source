@@ -4,10 +4,39 @@ import com.google.gson.JsonParser
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.ui.bypass.*
+import com.v2ray.ang.ui.main.*
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class ConnectionCenterContractTest {
+    @Test fun routeSwitchRefreshesLiveLabelWithoutReplacingTheSelectedPreference() {
+        val old = RuntimeRoute("node", "old", false, true)
+        val next = old.copy(strategyId = "new")
+        val initial = MainUiState(isRunning = true, activeRoute = old, selectedGuid = "node",
+            status = MainStatus.Connected)
+        val switched = initial.observeConditions(next, "preferred-node", false, false)
+        assertEquals(next, switched.activeRoute)
+        assertEquals("preferred-node", switched.selectedGuid)
+        assertEquals(MainStatus.Connected, switched.status)
+        val stopped = switched.copy(isRunning = false).observeConditions(next, null, false, false)
+        assertNull(stopped.activeRoute)
+        assertEquals(MainStatus.Disconnected, stopped.status)
+    }
+
+    @Test fun routePollingPreservesNormalTestProgressAndHandlesTestCompletion() {
+        val route = RuntimeRoute("node", "strategy", false, true)
+        val progress = MainStatus.TestProgress("2/9")
+        val state = MainUiState(isRunning = true, activeRoute = route, selectedGuid = "node",
+            isTesting = true, status = progress)
+        val polled = state.observeConditions(route, null, true, false)
+        assertEquals(progress, polled.status)
+        assertEquals("node", polled.selectedGuid)
+        assertEquals(MainStatus.Connected, polled.observeConditions(route, null, false, true).status)
+        val idle = MainUiState().observeConditions(null, null, true, true)
+        assertEquals(MainStatus.Testing, idle.status)
+        assertEquals(MainStatus.Disconnected, idle.observeConditions(null, null, false, true).status)
+    }
+
     @Test fun choosingARouteInterruptsTestsButTestingActionsDoNot() {
         val target = MatrixTarget("node", "strategy", "identity")
         listOf(ConnectionCenterAction.Select(target), ConnectionCenterAction.Connect(target),

@@ -120,10 +120,8 @@ class MainViewModel(
                 val busyChanged = mutableConditions.value.testing != state.testing
                 mutableConditions.value = state
                 _uiState.update {
-                    val selected = it.copy(selectedGuid = state.selectedNodeId ?: it.selectedGuid)
-                    if (busyChanged) selected.copy(isTesting = state.testing || testRequests.isTesting,
-                        status = if (state.testing) MainStatus.Testing else if (it.isRunning) MainStatus.Connected else MainStatus.Disconnected)
-                    else selected
+                    it.observeConditions(state.live, state.selectedNodeId,
+                        state.testing || testRequests.isTesting, busyChanged)
                 }
             }
         }

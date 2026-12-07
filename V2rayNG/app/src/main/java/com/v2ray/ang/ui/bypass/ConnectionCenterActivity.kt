@@ -46,7 +46,7 @@ class ConnectionCenterActivity : HelperBaseComponentActivity() {
                 Button(onClick = { model.dispatch(ConnectionCenterAction.TestAll) }, enabled = !state.busy && state.nodes.isNotEmpty()) {
                     Text(stringResource(R.string.v2_test_all))
                 }
-                Button(onClick = { model.dispatch(ConnectionCenterAction.ConnectBest) }, enabled = !state.busy && MatrixRanking.best(state.nodes) != null) {
+                Button(onClick = { model.dispatch(ConnectionCenterAction.ConnectBest) }, enabled = (!state.busy || state.testing) && MatrixRanking.best(state.nodes) != null) {
                     Text(stringResource(R.string.v2_connect_best))
                 }
                 if (state.busy) OutlinedButton(onClick = { model.dispatch(ConnectionCenterAction.Cancel) }) {
@@ -97,7 +97,7 @@ class ConnectionCenterActivity : HelperBaseComponentActivity() {
                                         modifier = Modifier.semantics { contentDescription = testLabel }) {
                                         Text(stringResource(R.string.v2_test))
                                     }
-                                    Button(onClick = { model.dispatch(ConnectionCenterAction.Connect(condition.target)) }, enabled = !state.busy,
+                                    Button(onClick = { model.dispatch(ConnectionCenterAction.Connect(condition.target)) }, enabled = !state.busy || state.testing,
                                         modifier = Modifier.semantics { contentDescription = connectLabel }) {
                                         Text(stringResource(R.string.v2_connect))
                                     }

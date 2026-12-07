@@ -31,6 +31,23 @@ data class MainUiState(
     val shareQRCodeBitmap: android.graphics.Bitmap? = null
 )
 
+/** A daemon-owned route may change while the main activity remains resumed. */
+internal fun MainUiState.observeConditions(
+    route: RuntimeRoute?, selectedNodeId: String?, testing: Boolean, testingChanged: Boolean,
+): MainUiState {
+    val observed = route.takeIf { isRunning }
+    return copy(
+        selectedGuid = selectedNodeId ?: selectedGuid,
+        activeRoute = observed,
+        isTesting = testing,
+        status = if (testingChanged || activeRoute != observed) {
+            if (testing) MainStatus.Testing
+            else if (isRunning && observed != null) MainStatus.Connected
+            else MainStatus.Disconnected
+        } else status,
+    )
+}
+
 /**
  * All possible user interaction intents
  */
