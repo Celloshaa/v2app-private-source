@@ -277,7 +277,6 @@ object Zapret2RuntimeManager {
     ): String {
         val nfqArgs = buildList {
             add("--qnum=$QUEUE_NUM")
-            add("--uid=1")
             add("--fwmark=$FWMARK")
             add("--lua-init=@$runtimeLuaLib")
             add("--lua-init=@$runtimeLuaAnti")

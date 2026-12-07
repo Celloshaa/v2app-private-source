@@ -377,6 +377,7 @@ class RootedParityIntegrationTest {
             runtime, "$runtime/zapret-lib.lua", "$runtime/zapret-antidpi.lua", "$runtime/pid", "$runtime/log",
             "$runtime/exit", listOf("127.0.0.1"), 443, strategy.l7,
             Zapret2ProfileManager.buildStrategyArguments(strategy), listOf(19981))
+        assertFalse("Android nfqws must retain root privileges for raw packet sending", script.contains("--uid="))
         try {
             // Fail the actual rule installation after the real native NFQUEUE worker starts.
             val result = RootShell.runScript(context, "ci-zapret-start-failure.sh", "iptables() { return 77; }\n" + script)
