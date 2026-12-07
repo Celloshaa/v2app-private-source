@@ -20,7 +20,7 @@ jobs:
           distribution: temurin
           java-version: '21'
       - name: Verify compiled source run
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         with:
           script: |
             const {data:r}=await github.rest.actions.getWorkflowRun({...context.repo,run_id:Number('${{ inputs.source_run }}')});
