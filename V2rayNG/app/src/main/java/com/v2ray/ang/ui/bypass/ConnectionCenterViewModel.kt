@@ -20,6 +20,7 @@ import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.helper.MessageHelper
 import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.util.Utils
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -61,6 +62,12 @@ sealed interface ConnectionCenterAction {
     data object Stop : ConnectionCenterAction
 }
 
+internal fun interruptsConditionTests(action: ConnectionCenterAction): Boolean = when (action) {
+    is ConnectionCenterAction.Select, is ConnectionCenterAction.Connect,
+    ConnectionCenterAction.ConnectBest -> true
+    else -> false
+}
+
 class ConnectionConditionController(application: Application, private val scope: CoroutineScope, private val standardTests: Boolean = false) {
     private val context = application.applicationContext
     private val mutableState = MutableStateFlow(ConnectionCenterState())
@@ -73,6 +80,8 @@ class ConnectionConditionController(application: Application, private val scope:
     private var cancelled = false
     private var visible = false
     private var watchdog: Job? = null
+    private var actionJob: Job? = null
+    private var generation = 0L
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent == null || requestId == null || intent.getStringExtra(MessageHelper.EXTRA_REQUEST_ID) != requestId) return
@@ -99,12 +108,14 @@ class ConnectionConditionController(application: Application, private val scope:
             requestId = null
             watchdog?.cancel()
             running = null
+            val completedGeneration = generation
             scope.launch {
                 withContext(Dispatchers.IO) {
                     MmkvManager.encodeSettings(recordKey(target), JsonUtil.toJson(MatrixRecord(target, result)))
                 }
+                if (generation != completedGeneration) return@launch
                 reload()
-                next()
+                if (generation == completedGeneration) next()
             }
         }
     }
@@ -141,18 +152,29 @@ class ConnectionConditionController(application: Application, private val scope:
         mutableState.update { it.copy(nodes = loaded.first, live = loaded.second, selectedNodeId = loaded.third, loading = false) }
     }
 
+    private fun cancelTests() {
+        generation++
+        cancelled = true
+        queue.clear()
+        watchdog?.cancel()
+        requestId?.let(::cancelRequest)
+        requestId = null
+        running = null
+        actionJob?.cancel()
+        mutableState.update { it.copy(busy = false, testing = false, connectGuid = null) }
+    }
+
     fun dispatch(action: ConnectionCenterAction) {
         if (action == ConnectionCenterAction.Cancel || action == ConnectionCenterAction.Stop) {
-            cancelled = true
-            queue.clear()
-            requestId?.let(::cancelRequest)
+            cancelTests()
             if (action == ConnectionCenterAction.Stop) LauncherManager.stopService(context)
             return
         }
-        if (state.value.busy || state.value.connectGuid != null) return
+        if (interruptsConditionTests(action)) cancelTests()
+        else if (state.value.busy || state.value.connectGuid != null) return
         cancelled = false
         mutableState.update { it.copy(busy = true, notice = null) }
-        scope.launch {
+        actionJob = scope.launch {
             runCatching {
                 when (action) {
                     ConnectionCenterAction.TestAll, is ConnectionCenterAction.TestNodes -> {
@@ -178,7 +200,10 @@ class ConnectionConditionController(application: Application, private val scope:
                     }
                     else -> Unit
                 }
-            }.onFailure { mutableState.update { it.copy(busy = false, testing = false, notice = R.string.parity_invalid_input) } }
+            }.onFailure {
+                if (it is CancellationException) throw it
+                mutableState.update { state -> state.copy(busy = false, testing = false, notice = R.string.parity_invalid_input) }
+            }
         }
     }
 
@@ -244,9 +269,7 @@ class ConnectionConditionController(application: Application, private val scope:
     }
 
     fun close() {
-        queue.clear()
-        watchdog?.cancel()
-        requestId?.let(::cancelRequest)
+        cancelTests()
         context.unregisterReceiver(receiver)
     }
 }

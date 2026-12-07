@@ -8,6 +8,8 @@ import com.v2ray.ang.bypass.Zapret2ProfileManager
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.util.LogUtil
 import java.io.File
+import java.io.RandomAccessFile
+import java.util.UUID
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
@@ -64,6 +66,23 @@ object Zapret2RuntimeManager {
         replaceExisting: Boolean = true,
         onUnexpectedExit: (() -> Unit)? = null,
     ): StartResult {
+        return withOwnerLock(context) {
+            startLocked(context, nodeId, node, profile, ownedSourcePorts, testSession,
+                ownerId, replaceExisting, onUnexpectedExit)
+        }
+    }
+
+    private fun startLocked(
+        context: Context,
+        nodeId: String,
+        node: ProfileItem,
+        profile: Zapret2ProfileDefinition,
+        ownedSourcePorts: Collection<Int> = emptyList(),
+        testSession: Boolean = false,
+        ownerId: String = "live:$nodeId:${profile.id}",
+        replaceExisting: Boolean = true,
+        onUnexpectedExit: (() -> Unit)? = null,
+    ): StartResult {
         val validation = Zapret2ProfileManager.validate(profile)
         if (!validation.success) return StartResult(false, validation.message)
 
@@ -95,11 +114,8 @@ object Zapret2RuntimeManager {
             return StartResult(false, "Zapret2 Lua runtime assets are unavailable.")
         }
 
-        if (!replaceExisting && activeState != null) {
-            return StartResult(false, "Zapret2 is already owned by another live/test session.")
-        }
         if (replaceExisting) {
-            stop(context)
+            stopLocked(context)
         } else {
             val persisted = readState(context)
             if (persisted != null && isPersistedOwnerAlive(context, persisted)) {
@@ -115,7 +131,7 @@ object Zapret2RuntimeManager {
         val runtimeDir = "/data/local/tmp/v2app-zapret2-$appUid"
         val pidFile = "$runtimeDir/nfqws2.pid"
         val logFile = "$runtimeDir/nfqws2.log"
-        val exitFile = File(context.filesDir, "${AppConfig.ROOT_RUNTIME_DIR}/zapret2-exit-$generation").absolutePath
+        val exitFile = File(context.filesDir, "${AppConfig.ROOT_RUNTIME_DIR}/zapret2-exit-${UUID.randomUUID()}").absolutePath
         val runtimeLuaLib = "$runtimeDir/zapret-lib.lua"
         val runtimeLuaAnti = "$runtimeDir/zapret-antidpi.lua"
         val strategyArgs = Zapret2ProfileManager.buildStrategyArguments(profile)
@@ -177,12 +193,28 @@ object Zapret2RuntimeManager {
 
     @Synchronized
     fun stop(context: Context, ownerId: String? = null) {
+        withOwnerLock(context) { stopLocked(context, ownerId) }
+    }
+
+    /** Persisted ownership wins over another process's stale in-memory test state. */
+    internal fun mayStopOwner(requestedOwner: String?, persistedOwner: String?): Boolean =
+        requestedOwner == null || requestedOwner == persistedOwner
+
+    private inline fun <T> withOwnerLock(context: Context, action: () -> T): T {
+        val file = File(context.filesDir, "${AppConfig.ROOT_RUNTIME_DIR}/zapret2-owner.lock")
+        file.parentFile?.mkdirs()
+        return RandomAccessFile(file, "rw").use { handle ->
+            handle.channel.lock().use { action() }
+        }
+    }
+
+    private fun stopLocked(context: Context, ownerId: String? = null) {
         val state = activeState
         val persisted = readState(context)
         if (state == null && persisted == null) return
 
         val persistedOwner = persisted?.getProperty("ownerId")
-        if (ownerId != null && state?.ownerId != ownerId && persistedOwner != ownerId) {
+        if (!mayStopOwner(ownerId, persistedOwner)) {
             return
         }
 
@@ -190,8 +222,8 @@ object Zapret2RuntimeManager {
         unexpectedExit = null
         activeState = null
 
-        val pid = state?.pid ?: persisted?.getProperty("pid")?.toIntOrNull()
-        val binaryPath = state?.binaryPath ?: persisted?.getProperty("binaryPath")
+        val pid = persisted?.getProperty("pid")?.toIntOrNull() ?: state?.pid
+        val binaryPath = persisted?.getProperty("binaryPath") ?: state?.binaryPath
         RootShell.runScript(context, "zapret2_stop.sh", buildStopScript(pid, binaryPath))
         clearState(context)
         LogUtil.i(AppConfig.TAG, "Zapret2 stage=inactive")

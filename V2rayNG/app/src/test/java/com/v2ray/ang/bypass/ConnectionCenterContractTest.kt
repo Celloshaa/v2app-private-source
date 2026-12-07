@@ -8,6 +8,24 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class ConnectionCenterContractTest {
+    @Test fun choosingARouteInterruptsTestsButTestingActionsDoNot() {
+        val target = MatrixTarget("node", "strategy", "identity")
+        listOf(ConnectionCenterAction.Select(target), ConnectionCenterAction.Connect(target),
+            ConnectionCenterAction.ConnectBest).forEach { assertTrue(interruptsConditionTests(it)) }
+        listOf(ConnectionCenterAction.TestAll, ConnectionCenterAction.TestNodes(setOf("node")),
+            ConnectionCenterAction.Test(target), ConnectionCenterAction.Cancel,
+            ConnectionCenterAction.Stop).forEach { assertFalse(interruptsConditionTests(it)) }
+    }
+
+    @Test fun staleTestCleanupCannotStopANewerLiveOwner() {
+        val runtime = com.v2ray.ang.root.Zapret2RuntimeManager
+        assertFalse(runtime.mayStopOwner("test:old", "live:new"))
+        assertFalse(runtime.mayStopOwner("test:old", null))
+        assertTrue(runtime.mayStopOwner("test:old", "test:old"))
+        assertTrue(runtime.mayStopOwner(null, "live:new"))
+        assertTrue(runtime.mayStopOwner(null, null))
+    }
+
     @Test fun tlsWebsocketAndRealityAndXhttpExposeFourNormalAndBothWindowsZapretConditions() {
         listOf("ws" to "tls", "tcp" to "reality", "xhttp" to "tls").forEach { (network, security) ->
             val profile = ProfileItem.create(EConfigType.VLESS).apply {

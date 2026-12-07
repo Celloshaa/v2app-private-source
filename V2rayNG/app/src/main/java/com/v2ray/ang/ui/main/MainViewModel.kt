@@ -300,12 +300,12 @@ class MainViewModel(
             MainAction.Initialize -> initialize()
             MainAction.RefreshGroups -> setupGroupTab(forceRefresh = true)
             MainAction.TestAllServers -> {
-                cancelAllPing()
-                conditions().dispatch(ConnectionCenterAction.TestNodes(currentServers().map { it.guid }.toSet(), onlyTcp = true))
+                conditionController?.dispatch(ConnectionCenterAction.Cancel)
+                testAllRealPing(onlyTcp = true)
             }
             MainAction.TestRealAllServers -> {
-                cancelAllPing()
-                conditions().dispatch(ConnectionCenterAction.TestNodes(currentServers().map { it.guid }.toSet()))
+                conditionController?.dispatch(ConnectionCenterAction.Cancel)
+                testAllRealPing()
             }
             is MainAction.SetConditionsVisible -> { if (action.visible) conditions().setVisible(true) else conditionController?.setVisible(false) }
             is MainAction.Condition -> conditions().dispatch(action.action)

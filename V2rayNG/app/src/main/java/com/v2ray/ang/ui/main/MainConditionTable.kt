@@ -39,7 +39,7 @@ internal fun MainConditionTable(node: MatrixNode, state: ConnectionCenterState, 
             val label = stringResource(R.string.v2_select_condition, node.name, condition.strategy.name)
             val requester = remember(node.id, condition.target.strategyId) { FocusRequester() }
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).focusRequester(requester)
-                .selectable(selected, enabled = !state.testing, role = Role.RadioButton,
+                .selectable(selected, role = Role.RadioButton,
                     onClick = { dispatch(ConnectionCenterAction.Select(condition.target)) })
                 .semantics(mergeDescendants = true) { contentDescription = label }
                 .testTag("main-condition-${node.id}-${condition.target.strategyId}")
