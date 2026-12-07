@@ -7,7 +7,7 @@ on:
       scope:
         description: Verification boundary
         type: choice
-        options: [contracts, runtime, full, canonical]
+        options: [contracts, runtime, full, device, canonical]
         default: contracts
       runtime_filter:
         description: Optional AndroidJUnitRunner class or class#method for a failed runtime scope
@@ -536,6 +536,31 @@ jobs:
             ~/.android/adb*
             ${{ env.ANDROID_HOME }}/system-images/android-35/google_apis/x86_64
           key: v2app-root-emulator-api35-google-x86_64-v2
+
+      - name: Build device-test ARMv7 APK
+        if: inputs.scope == 'device'
+        working-directory: V2rayNG
+        run: ./gradlew --build-cache -PABI_FILTERS=armeabi-v7a assembleFdroidRelease
+
+      - name: Stage device-test ARMv7 APK
+        if: inputs.scope == 'device'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p device-delivery
+          APK="$(find V2rayNG/app/build/outputs/apk/fdroid/release -maxdepth 1 -type f -name '*armeabi-v7a.apk' -print -quit)"
+          test -n "$APK"
+          cp "$APK" device-delivery/V2App-device-armv7.apk
+          sha256sum device-delivery/V2App-device-armv7.apk > device-delivery/SHA256SUMS
+
+      - name: Upload device-test ARMv7 APK
+        if: inputs.scope == 'device'
+        uses: actions/upload-artifact@v6
+        with:
+          name: V2App-device-armv7-${{ github.sha }}
+          path: device-delivery/
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Build canonical signed ARMv7 APK once
         if: inputs.scope == 'canonical'
