@@ -53,6 +53,7 @@ import com.v2ray.ang.ui.userasset.UserAssetActivity
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -193,7 +194,14 @@ class MainActivity : HelperBaseComponentActivity() {
 
     private fun requestServiceStart() {
         lifecycleScope.launch {
-            val rootMode = LauncherManager.prepareStartPreferences(this@MainActivity)
+            val rootMode = try {
+                LauncherManager.prepareStartPreferences(this@MainActivity)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                toastError(R.string.toast_zapret_settings_failed)
+                return@launch
+            }
             if (rootMode || !SettingsManager.isVpnMode()) {
                 startV2Ray()
                 return@launch
