@@ -210,7 +210,28 @@ private fun ServerListPage(
             contentPadding = contentPadding
         ) {
             itemsIndexed(items = rows, key = { _, item -> item.guid }) { _, row ->
-                val content: @Composable () -> Unit = {
+                if (canReorder && reorderableGridState != null) {
+                    ReorderableItem(
+                        reorderableGridState,
+                        key = row.guid
+                    ) { isDragging ->
+                        Column {
+                            ReorderableGridItem(
+                                scope = this@ReorderableItem,
+                                isDragging = isDragging
+                            ) {
+                                ServerItemColumn(
+                                    row = row,
+                                    isSelected = row.guid == selectedGuid,
+                                    activeStrategyId = activeRoute?.takeIf { it.nodeId == row.guid }?.strategyId,
+                                    doubleColumnDisplay = true,
+                                    actions = actions
+                                )
+                            }
+                            conditionContent(row.guid)
+                        }
+                    }
+                } else {
                     Column {
                         ServerItemColumn(
                             row = row,
@@ -221,19 +242,6 @@ private fun ServerListPage(
                         )
                         conditionContent(row.guid)
                     }
-                }
-                if (canReorder && reorderableGridState != null) {
-                    ReorderableItem(
-                        reorderableGridState,
-                        key = row.guid
-                    ) { isDragging ->
-                        ReorderableGridItem(
-                            scope = this,
-                            isDragging = isDragging
-                        ) { content() }
-                    }
-                } else {
-                    content()
                 }
             }
         }
@@ -262,19 +270,19 @@ private fun ServerListPage(
                         reorderableState,
                         key = row.guid
                     ) { isDragging ->
-                        ReorderableListItem(
-                            scope = this,
-                            isDragging = isDragging
-                        ) {
-                            Column {
+                        Column {
+                            ReorderableListItem(
+                                scope = this@ReorderableItem,
+                                isDragging = isDragging
+                            ) {
                                 ServerItemRow(
                                     row = row,
                                     isSelected = row.guid == selectedGuid,
                                     activeStrategyId = activeRoute?.takeIf { it.nodeId == row.guid }?.strategyId,
                                     actions = actions
                                 )
-                                conditionContent(row.guid)
                             }
+                            conditionContent(row.guid)
                         }
                         ItemDivider()
                     }
