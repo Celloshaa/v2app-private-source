@@ -277,6 +277,8 @@ object Zapret2RuntimeManager {
     ): String {
         val nfqArgs = buildList {
             add("--qnum=$QUEUE_NUM")
+            // nfqws defaults to nobody even without --uid; Android rawsend needs UID 0.
+            add("--uid=0")
             add("--fwmark=$FWMARK")
             add("--lua-init=@$runtimeLuaLib")
             add("--lua-init=@$runtimeLuaAnti")

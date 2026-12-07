@@ -129,8 +129,20 @@ class ConnectionParityContractTest {
             sourcePorts = listOf(43123),
         )
 
-        assertFalse(script.contains("--uid="), "Android nfqws must retain root privileges for raw packet sending")
+        assertTrue(script.contains("'--uid=0'"), "Android nfqws otherwise defaults to nobody and rawsend fails")
+        assertFalse(script.contains("--uid=1"))
         assertTrue(script.contains("--qnum=300"))
+    }
+
+    @Test
+    fun deviceProvenMultisplitIsFirstAndUsesExactNativeArguments() {
+        val profile = Zapret2ProfileManager.getBuiltInProfiles().first()
+        assertEquals(Zapret2ProfileManager.TLS_MULTISPLIT_ID, profile.id)
+        assertTrue(Zapret2ProfileManager.validate(profile).success)
+        assertEquals(
+            listOf("--payload=tls_client_hello", "--lua-desync=multisplit:pos=1,midsld"),
+            Zapret2ProfileManager.buildStrategyArguments(profile),
+        )
     }
 
     @Test
