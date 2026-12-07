@@ -9,6 +9,7 @@ import com.v2ray.ang.R
 import com.v2ray.ang.bypass.ConnectionStrategyManager
 import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.enums.EConfigType
+import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.fmt.SlipNetFmt
 import com.v2ray.ang.extension.toast
 import com.v2ray.ang.extension.toastError
@@ -21,8 +22,32 @@ import com.v2ray.ang.service.CoreRootService
 import com.v2ray.ang.service.CoreVpnService
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 object LauncherManager {
+
+    /** Root permission can wait for a grant; keep that work off the permission UI thread. */
+    suspend fun prepareStartPreferences(context: Context): Boolean = withContext(Dispatchers.IO) {
+        val guid = MmkvManager.getSelectServer() ?: return@withContext SettingsManager.isRootMode()
+        val config = MmkvManager.decodeServerConfig(guid) ?: return@withContext SettingsManager.isRootMode()
+        if (!ConnectionStrategyManager.hasPreferredStrategy(guid) && ConnectionStrategyManager.isZapretEligibleNode(config)) {
+            RootManager.isRootAvailable()
+        }
+        applyStartPreferences(context, guid, config)
+        SettingsManager.isRootMode()
+    }
+
+    private fun applyStartPreferences(context: Context, guid: String, config: ProfileItem) {
+        var strategyId = ConnectionStrategyManager.getPreferredStrategyId(guid, config)
+        strategyId = ConnectionStrategyManager.defaultZapretStrategyId(config,
+            ConnectionStrategyManager.hasPreferredStrategy(guid), RootManager.cachedRoot()) ?: strategyId
+        if (ConnectionStrategyManager.isZapretStrategy(strategyId)) {
+            check(ConnectionStrategyManager.setPreferredStrategyId(guid, config, strategyId)) {
+                context.getString(R.string.toast_zapret_settings_failed)
+            }
+        }
+    }
 
     fun startServiceFromToggle(context: Context): Boolean {
         if (MmkvManager.getSelectServer().isNullOrEmpty()) {
@@ -100,16 +125,7 @@ object LauncherManager {
             error(context.getString(R.string.toast_config_file_invalid))
         }
 
-        var strategyId = ConnectionStrategyManager.getPreferredStrategyId(guid, config)
-        if (!ConnectionStrategyManager.hasPreferredStrategy(guid) && ConnectionStrategyManager.isZapretEligibleNode(config)) {
-            strategyId = ConnectionStrategyManager.defaultZapretStrategyId(config, false, RootManager.isRootAvailable())
-                ?: strategyId
-        }
-        if (ConnectionStrategyManager.isZapretStrategy(strategyId)) {
-            check(ConnectionStrategyManager.setPreferredStrategyId(guid, config, strategyId)) {
-                context.getString(R.string.toast_zapret_settings_failed)
-            }
-        }
+        applyStartPreferences(context, guid, config)
 
         SettingsManager.refreshRuntimeSocksPort()
 

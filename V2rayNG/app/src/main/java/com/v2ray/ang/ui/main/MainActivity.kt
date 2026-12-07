@@ -192,12 +192,15 @@ class MainActivity : HelperBaseComponentActivity() {
     }
 
     private fun requestServiceStart() {
-        if (!SettingsManager.isVpnMode()) {
-            startV2Ray()
-            return
+        lifecycleScope.launch {
+            val rootMode = LauncherManager.prepareStartPreferences(this@MainActivity)
+            if (rootMode || !SettingsManager.isVpnMode()) {
+                startV2Ray()
+                return@launch
+            }
+            val intent = VpnService.prepare(this@MainActivity)
+            if (intent == null) startV2Ray() else requestVpnPermission.launch(intent)
         }
-        val intent = VpnService.prepare(this)
-        if (intent == null) startV2Ray() else requestVpnPermission.launch(intent)
     }
 
     private fun handleLayoutTestClick() {
