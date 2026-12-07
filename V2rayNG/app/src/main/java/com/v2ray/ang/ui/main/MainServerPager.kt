@@ -96,6 +96,8 @@ fun GroupPagerPage(
         mainViewModel.serverGroupState(groupId)
     }
     val groupState by groupStateFlow.collectAsStateWithLifecycle()
+    val conditions by mainViewModel.conditionState.collectAsStateWithLifecycle()
+    val conditionNodes = remember(conditions.nodes) { conditions.nodes.associateBy { it.id } }
     val canReorder = groupId.isNotEmpty() && searchQuery.isEmpty()
     val actions = remember(
         onSelectServer,
@@ -130,6 +132,9 @@ fun GroupPagerPage(
     Box(Modifier.fillMaxSize()) {
         ServerListPage(
             rows = groupState.rows,
+            conditionContent = { guid -> conditionNodes[guid]?.let { node ->
+                MainConditionTable(node, conditions) { mainViewModel.onAction(MainAction.Condition(it)) }
+            } },
             selectedGuid = selectedGuid,
             activeRoute = activeRoute,
             locateTarget = locateTarget?.takeIf { it.groupId == groupId },
@@ -170,6 +175,7 @@ private class ServerRowActions(
 @Composable
 private fun ServerListPage(
     rows: List<ServerRowUiModel>,
+    conditionContent: @Composable (String) -> Unit,
     selectedGuid: String?,
     locateTarget: LocateTarget?,
     activeRoute: RuntimeRoute?,
@@ -205,13 +211,16 @@ private fun ServerListPage(
         ) {
             itemsIndexed(items = rows, key = { _, item -> item.guid }) { _, row ->
                 val content: @Composable () -> Unit = {
-                    ServerItemColumn(
-                        row = row,
-                        isSelected = row.guid == selectedGuid,
-                        activeStrategyId = activeRoute?.takeIf { it.nodeId == row.guid }?.strategyId,
-                        doubleColumnDisplay = true,
-                        actions = actions
-                    )
+                    Column {
+                        ServerItemColumn(
+                            row = row,
+                            isSelected = row.guid == selectedGuid,
+                            activeStrategyId = activeRoute?.takeIf { it.nodeId == row.guid }?.strategyId,
+                            doubleColumnDisplay = true,
+                            actions = actions
+                        )
+                        conditionContent(row.guid)
+                    }
                 }
                 if (canReorder && reorderableGridState != null) {
                     ReorderableItem(
@@ -257,22 +266,28 @@ private fun ServerListPage(
                             scope = this,
                             isDragging = isDragging
                         ) {
-                            ServerItemRow(
-                                row = row,
-                                isSelected = row.guid == selectedGuid,
-                                activeStrategyId = activeRoute?.takeIf { it.nodeId == row.guid }?.strategyId,
-                                actions = actions
-                            )
+                            Column {
+                                ServerItemRow(
+                                    row = row,
+                                    isSelected = row.guid == selectedGuid,
+                                    activeStrategyId = activeRoute?.takeIf { it.nodeId == row.guid }?.strategyId,
+                                    actions = actions
+                                )
+                                conditionContent(row.guid)
+                            }
                         }
                         ItemDivider()
                     }
                 } else {
-                    ServerItemRow(
-                        row = row,
-                        isSelected = row.guid == selectedGuid,
-                        activeStrategyId = activeRoute?.takeIf { it.nodeId == row.guid }?.strategyId,
-                        actions = actions
-                    )
+                    Column {
+                        ServerItemRow(
+                            row = row,
+                            isSelected = row.guid == selectedGuid,
+                            activeStrategyId = activeRoute?.takeIf { it.nodeId == row.guid }?.strategyId,
+                            actions = actions
+                        )
+                        conditionContent(row.guid)
+                    }
                     ItemDivider()
                 }
             }

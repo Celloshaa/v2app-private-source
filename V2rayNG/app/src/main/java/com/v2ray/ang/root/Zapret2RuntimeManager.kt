@@ -70,7 +70,7 @@ object Zapret2RuntimeManager {
         val sourceValidation = Zapret2ProfileManager.validateOwnedSourcePorts(ownedSourcePorts, testSession)
         if (!sourceValidation.success) return StartResult(false, sourceValidation.message)
 
-        if (!RootManager.isRootAvailable()) {
+        if (!RootManager.isRootAvailable(forceRefresh = true)) {
             return StartResult(false, "Zapret2 requires root access.")
         }
 
@@ -142,7 +142,10 @@ object Zapret2RuntimeManager {
         val result = RootShell.runScript(context, "zapret2_start.sh", script)
         if (!result.success) {
             cleanupRules(context)
-            return StartResult(false, "Zapret2 root setup failed: ${result.output.takeLast(400)}")
+            val stage = result.output.lineSequence().firstOrNull { it.startsWith("V2APP_ZAPRET_ERROR") }.orEmpty()
+            val detail = com.v2ray.ang.bypass.ProfilePresentation.diagnostic(result.output)
+            LogUtil.e(AppConfig.TAG, "Zapret2 root setup failed: $stage\n$detail")
+            return StartResult(false, "Zapret2 root setup failed: $stage\n$detail")
         }
 
         val pid = result.output.lineSequence()
@@ -256,7 +259,7 @@ object Zapret2RuntimeManager {
         return lib to anti
     }
 
-    private fun buildStartScript(
+    internal fun buildStartScript(
         binaryPath: String,
         stagedLuaLib: String,
         stagedLuaAnti: String,
@@ -284,10 +287,30 @@ object Zapret2RuntimeManager {
         }.joinToString(" ") { shellQuote(it) }
 
         val rules = buildNfqueueRules(targets, port, sourcePorts)
+        val failureCleanup = buildString {
+            appendLine("CODE=\$?")
+            appendLine("if [ \"\$CODE\" -ne 0 ]; then")
+            appendLine("set +e")
+            appendLine("echo V2APP_ZAPRET_ERROR stage=\$STAGE exit=\$CODE pid=\$PID")
+            appendLine(cleanupRulesScript())
+            appendLine("if [ -n \"\$PID\" ] && [ \"\$(readlink /proc/\$PID/exe 2>/dev/null)\" = \"\$BIN\" ]; then")
+            appendLine("kill \"\$PID\" 2>/dev/null")
+            appendLine("i=0; while [ \$i -lt 10 ] && kill -0 \"\$PID\" 2>/dev/null; do sleep 0.1; i=\$((i+1)); done")
+            appendLine("kill -0 \"\$PID\" 2>/dev/null && kill -9 \"\$PID\" 2>/dev/null")
+            appendLine("wait \"\$PID\" 2>/dev/null || true")
+            appendLine("fi")
+            appendLine("tail -n 12 ${shellQuote(logFile)} 2>/dev/null || true")
+            appendLine("fi")
+            appendLine("exit \"\$CODE\"")
+        }
         return buildString {
             appendLine("set -eu")
             appendLine("RUNTIME=${shellQuote(runtimeDir)}")
             appendLine("BIN=${shellQuote(binaryPath)}")
+            appendLine("PID=''")
+            appendLine("STAGE=runtime-files")
+            appendLine("trap ${shellQuote(failureCleanup)} EXIT")
+            appendLine("trap 'exit 143' TERM")
             appendLine("mkdir -p \"\$RUNTIME\"")
             appendLine("cp ${shellQuote(stagedLuaLib)} ${shellQuote(runtimeLuaLib)}")
             appendLine("cp ${shellQuote(stagedLuaAnti)} ${shellQuote(runtimeLuaAnti)}")
@@ -295,20 +318,25 @@ object Zapret2RuntimeManager {
             appendLine("chmod 644 ${shellQuote(runtimeLuaLib)} ${shellQuote(runtimeLuaAnti)}")
             appendLine("rm -f ${shellQuote(exitFile)}")
             appendLine(cleanupRulesScript())
+            appendLine("STAGE=nfqws-start")
             appendLine("nohup \"\$BIN\" $nfqArgs >${shellQuote(logFile)} 2>&1 &")
             appendLine("PID=\$!")
             appendLine("echo \"\$PID\" > ${shellQuote(pidFile)}")
             appendLine("i=0; while [ \$i -lt 20 ] && kill -0 \"\$PID\" 2>/dev/null; do [ \$i -ge 2 ] && break; sleep 0.2; i=\$((i+1)); done")
             appendLine("kill -0 \"\$PID\" 2>/dev/null || { tail -n 20 ${shellQuote(logFile)} 2>/dev/null || true; exit 1; }")
+            appendLine("STAGE=iptables-v4")
             appendLine("iptables -t mangle -N $CHAIN 2>/dev/null || true")
             appendLine("iptables -t mangle -F $CHAIN")
             appendLine("iptables -t mangle -C OUTPUT -j $CHAIN 2>/dev/null || iptables -t mangle -I OUTPUT 1 -j $CHAIN")
             if (targets.any { it.contains(':') }) {
+                appendLine("STAGE=iptables-v6")
                 appendLine("ip6tables -t mangle -N $CHAIN 2>/dev/null || true")
                 appendLine("ip6tables -t mangle -F $CHAIN")
                 appendLine("ip6tables -t mangle -C OUTPUT -j $CHAIN 2>/dev/null || ip6tables -t mangle -I OUTPUT 1 -j $CHAIN")
             }
+            appendLine("STAGE=nfqueue-rules")
             rules.forEach(::appendLine)
+            appendLine("kill -0 \"\$PID\" 2>/dev/null || { tail -n 12 ${shellQuote(logFile)}; exit 1; }")
             appendLine("( while kill -0 \"\$PID\" 2>/dev/null; do sleep 1; done; echo exited > ${shellQuote(exitFile)}; chmod 644 ${shellQuote(exitFile)} ) >/dev/null 2>&1 &")
             appendLine("echo V2APP_NFQWS_PID=\$PID")
         }

@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.bypass.ConnectionRouteState
+import com.v2ray.ang.ui.bypass.*
 import com.v2ray.ang.R
 import com.v2ray.ang.dto.ConnectionTestResult
 import com.v2ray.ang.dto.GroupMapItem
@@ -107,6 +108,26 @@ class MainViewModel(
     private var reloadJob: Job? = null
     private var testResultFlushJob: Job? = null
     private val pendingTestResults = linkedMapOf<String, Long>()
+
+    private var conditionController: ConnectionConditionController? = null
+    private val mutableConditions = MutableStateFlow(ConnectionCenterState())
+    val conditionState = mutableConditions.asStateFlow()
+
+    private fun conditions(): ConnectionConditionController = conditionController ?: ConnectionConditionController(getApplication(), viewModelScope).also { controller ->
+        conditionController = controller
+        viewModelScope.launch {
+            controller.state.collect { state ->
+                val busyChanged = mutableConditions.value.busy != state.busy
+                mutableConditions.value = state
+                _uiState.update {
+                    val selected = it.copy(selectedGuid = state.selectedNodeId ?: it.selectedGuid)
+                    if (busyChanged) selected.copy(isTesting = state.busy || testRequests.isTesting,
+                        status = if (state.busy) MainStatus.Testing else if (it.isRunning) MainStatus.Connected else MainStatus.Disconnected)
+                    else selected
+                }
+            }
+        }
+    }
 
     private val testRequests = MainTestRequests()
     private var bulkTestJob: Job? = null
@@ -279,8 +300,13 @@ class MainViewModel(
             MainAction.Initialize -> initialize()
             MainAction.RefreshGroups -> setupGroupTab(forceRefresh = true)
             MainAction.TestAllServers -> testAllRealPing(true)
-            MainAction.TestRealAllServers -> testAllRealPing()
-            MainAction.CancelTesting -> cancelAllPing()
+            MainAction.TestRealAllServers -> {
+                cancelAllPing()
+                conditions().dispatch(ConnectionCenterAction.TestNodes(currentServers().map { it.guid }.toSet()))
+            }
+            is MainAction.SetConditionsVisible -> { if (action.visible) conditions().setVisible(true) else conditionController?.setVisible(false) }
+            is MainAction.Condition -> conditions().dispatch(action.action)
+            MainAction.CancelTesting -> { cancelAllPing(); conditionController?.dispatch(ConnectionCenterAction.Cancel) }
             MainAction.RemoveAllServers -> removeAllServerAsync()
             MainAction.RemoveDuplicateServers -> removeDuplicateServerAsync()
             MainAction.RemoveInvalidServers -> removeInvalidServerAsync()
@@ -959,6 +985,7 @@ class MainViewModel(
         reloadJob?.cancel()
         filterJob?.cancel()
         cancelAllPing()
+        conditionController?.close()
         dataSource.close()
         super.onCleared()
     }

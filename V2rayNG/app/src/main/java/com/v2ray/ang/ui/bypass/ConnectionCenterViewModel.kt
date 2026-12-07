@@ -19,6 +19,7 @@ import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.helper.MessageHelper
 import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.util.Utils
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,22 +34,25 @@ import java.util.UUID
 data class MatrixTarget(val nodeId: String, val strategyId: String, val identity: String)
 data class MatrixRecord(val target: MatrixTarget, val result: ConnectionLabResult)
 data class MatrixCondition(val target: MatrixTarget, val strategy: ConnectionStrategyItem, val result: ConnectionLabResult?)
-data class MatrixNode(val id: String, val name: String, val slipnet: Boolean, val conditions: List<MatrixCondition>)
+data class MatrixNode(val id: String, val name: String, val slipnet: Boolean, val conditions: List<MatrixCondition>, val selectedStrategyId: String = "")
 data class ConnectionCenterState(
     val nodes: List<MatrixNode> = emptyList(), val loading: Boolean = true,
     val busy: Boolean = false, val live: RuntimeRoute? = null,
     val connectGuid: String? = null, val notice: Int? = null,
+    val selectedNodeId: String? = null,
 )
 
 /** PASS records are usable only for the exact current node and strategy definitions. */
 object MatrixRanking {
     fun best(nodes: List<MatrixNode>): MatrixCondition? = nodes.flatMap { it.conditions }
-        .filter { it.result?.status == ConnectionTestStatus.PASS }
-        .minByOrNull { it.result!!.elapsedMillis }
+        .filter { it.result?.status == ConnectionTestStatus.PASS && it.result?.realDelayMillis != null }
+        .minByOrNull { it.result!!.realDelayMillis ?: Long.MAX_VALUE }
 }
 
 sealed interface ConnectionCenterAction {
     data object TestAll : ConnectionCenterAction
+    data class TestNodes(val nodeIds: Set<String>) : ConnectionCenterAction
+    data class Select(val target: MatrixTarget) : ConnectionCenterAction
     data class Test(val target: MatrixTarget) : ConnectionCenterAction
     data class Connect(val target: MatrixTarget) : ConnectionCenterAction
     data object ConnectBest : ConnectionCenterAction
@@ -56,7 +60,7 @@ sealed interface ConnectionCenterAction {
     data object Stop : ConnectionCenterAction
 }
 
-class ConnectionCenterViewModel(application: Application) : AndroidViewModel(application) {
+class ConnectionConditionController(application: Application, private val scope: CoroutineScope) {
     private val context = application.applicationContext
     private val mutableState = MutableStateFlow(ConnectionCenterState())
     val state = mutableState.asStateFlow()
@@ -76,7 +80,7 @@ class ConnectionCenterViewModel(application: Application) : AndroidViewModel(app
             requestId = null
             watchdog?.cancel()
             running = null
-            viewModelScope.launch {
+            scope.launch {
                 withContext(Dispatchers.IO) {
                     MmkvManager.encodeSettings(recordKey(target), JsonUtil.toJson(MatrixRecord(target, result)))
                 }
@@ -88,7 +92,7 @@ class ConnectionCenterViewModel(application: Application) : AndroidViewModel(app
 
     init {
         ContextCompat.registerReceiver(context, receiver, IntentFilter(AppConfig.BROADCAST_ACTION_ACTIVITY), Utils.receiverFlags())
-        viewModelScope.launch {
+        scope.launch {
             while (isActive) {
                 if (visible) reload()
                 delay(1_000)
@@ -99,7 +103,7 @@ class ConnectionCenterViewModel(application: Application) : AndroidViewModel(app
     fun setVisible(value: Boolean) { visible = value }
 
     private suspend fun reload() {
-        val (nodes, live) = withContext(Dispatchers.IO) {
+        val loaded = withContext(Dispatchers.IO) {
             val nodes = MmkvManager.decodeAllServerList().distinct().mapNotNull { id ->
                 val profile = MmkvManager.decodeServerConfig(id) ?: return@mapNotNull null
                 if (profile.configType in setOf(EConfigType.POLICYGROUP, EConfigType.PROXYCHAIN)) return@mapNotNull null
@@ -110,11 +114,12 @@ class ConnectionCenterViewModel(application: Application) : AndroidViewModel(app
                     }
                     MatrixCondition(target, strategy, record?.takeIf { it.target == target }?.result)
                 }
-                MatrixNode(id, ProfilePresentation.name(profile), profile.configType == EConfigType.SLIPNET, conditions)
+                MatrixNode(id, ProfilePresentation.name(profile), profile.configType == EConfigType.SLIPNET, conditions,
+                    ConnectionStrategyManager.getPreferredStrategyId(id, profile))
             }
-            nodes to ConnectionRouteState.currentRoute()
+            Triple(nodes, ConnectionRouteState.currentRoute(), MmkvManager.getSelectServer())
         }
-        mutableState.update { it.copy(nodes = nodes, live = live, loading = false) }
+        mutableState.update { it.copy(nodes = loaded.first, live = loaded.second, selectedNodeId = loaded.third, loading = false) }
     }
 
     fun dispatch(action: ConnectionCenterAction) {
@@ -128,13 +133,14 @@ class ConnectionCenterViewModel(application: Application) : AndroidViewModel(app
         if (state.value.busy || state.value.connectGuid != null) return
         cancelled = false
         mutableState.update { it.copy(busy = true, notice = null) }
-        viewModelScope.launch {
+        scope.launch {
             runCatching {
                 when (action) {
-                    ConnectionCenterAction.TestAll -> {
+                    ConnectionCenterAction.TestAll, is ConnectionCenterAction.TestNodes -> {
                         reload()
                         if (cancelled) { mutableState.update { it.copy(busy = false) }; return@launch }
-                        queue.addAll(state.value.nodes.flatMap { it.conditions }.map { it.target })
+                        queue.addAll(state.value.nodes.filter { action !is ConnectionCenterAction.TestNodes || it.id in action.nodeIds }
+                            .flatMap { it.conditions }.map { it.target })
                         mutableState.update { it.copy(busy = queue.isNotEmpty(), notice = null) }
                         next()
                     }
@@ -144,6 +150,7 @@ class ConnectionCenterViewModel(application: Application) : AndroidViewModel(app
                         next()
                     }
                     is ConnectionCenterAction.Connect -> connect(action.target)
+                    is ConnectionCenterAction.Select -> connect(action.target, selectOnly = true)
                     ConnectionCenterAction.ConnectBest -> {
                         reload()
                         connect(requireNotNull(MatrixRanking.best(state.value.nodes)).target)
@@ -167,7 +174,7 @@ class ConnectionCenterViewModel(application: Application) : AndroidViewModel(app
             serverGuids = listOf(target.nodeId), strategyId = target.strategyId), requestId!!)
         watchdog?.cancel()
         val expected = requestId
-        watchdog = viewModelScope.launch {
+        watchdog = scope.launch {
             delay(60_000)
             if (requestId == expected) {
                 queue.clear()
@@ -180,14 +187,18 @@ class ConnectionCenterViewModel(application: Application) : AndroidViewModel(app
         }
     }
 
-    private suspend fun connect(target: MatrixTarget) {
+    private suspend fun connect(target: MatrixTarget, selectOnly: Boolean = false) {
         withContext(Dispatchers.IO) {
             check(isCurrent(target))
             val profile = requireNotNull(MmkvManager.decodeServerConfig(target.nodeId))
             check(ConnectionStrategyManager.setPreferredStrategyId(target.nodeId, profile, target.strategyId))
             MmkvManager.setSelectServer(target.nodeId)
         }
-        if (!cancelled) mutableState.update { it.copy(connectGuid = target.nodeId, busy = false) }
+        if (!cancelled) {
+            reload()
+            if (selectOnly) LauncherManager.restartService(context)
+            mutableState.update { it.copy(connectGuid = if (selectOnly) null else target.nodeId, busy = false) }
+        }
         else mutableState.update { it.copy(busy = false) }
     }
 
@@ -202,11 +213,19 @@ class ConnectionCenterViewModel(application: Application) : AndroidViewModel(app
 
     private fun recordKey(target: MatrixTarget) = "v2app.matrix.result.${target.nodeId}.${target.strategyId}"
 
-    override fun onCleared() {
+    fun close() {
         queue.clear()
         watchdog?.cancel()
         requestId?.let { MessageHelper.sendMsg2TestService(context, TestServiceMessage(AppConfig.MSG_CONNECTION_LAB_CANCEL), it) }
         context.unregisterReceiver(receiver)
-        super.onCleared()
     }
+}
+
+
+class ConnectionCenterViewModel(application: Application) : AndroidViewModel(application) {
+    private val controller = ConnectionConditionController(application, viewModelScope)
+    val state = controller.state
+    fun setVisible(value: Boolean) = controller.setVisible(value)
+    fun dispatch(action: ConnectionCenterAction) = controller.dispatch(action)
+    override fun onCleared() { controller.close(); super.onCleared() }
 }

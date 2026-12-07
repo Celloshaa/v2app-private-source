@@ -86,8 +86,9 @@ class ConnectionCenterActivity : HelperBaseComponentActivity() {
                                 if (state.live?.nodeId == node.id && state.live?.strategyId == condition.target.strategyId) {
                                     Text(stringResource(R.string.v2_live), color = MaterialTheme.colorScheme.primary)
                                 }
-                                Text(condition.result?.let { stringResource(R.string.parity_test_result, it.status.name, it.stage, it.elapsedMillis) }
+                                Text(condition.result?.let { stringResource(R.string.parity_test_result, it.status.name, it.stage, it.realDelayMillis ?: it.elapsedMillis) }
                                     ?: stringResource(R.string.v2_not_tested))
+                                condition.result?.reason?.takeIf { it.isNotBlank() }?.let { Text(ProfilePresentation.diagnostic(it), color = MaterialTheme.colorScheme.error) }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     val testLabel = stringResource(R.string.v2_test_condition, node.name, condition.strategy.name)
                                     val connectLabel = stringResource(R.string.v2_connect_condition, node.name, condition.strategy.name)

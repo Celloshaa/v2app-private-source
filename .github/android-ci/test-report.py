@@ -25,7 +25,7 @@ if os.environ.get("REQUIRE_FULL_RUNTIME") == "true":
         (package + "RootedParityIntegrationTest", name) for name in (
             "rootedLifecycleRollbackAndCleanup", "sharedProxyAndVpnSwitchStopContracts",
             "customProfilesPersistAndNativeWorkersRespectOwnership", "slipnetRealReadinessTasksAndWorkerDeath",
-            "domainCandidateAcceptanceApplyAndStaleResultRejection")
+            "domainCandidateAcceptanceApplyAndStaleResultRejection", "zapretStartupFailureStopsItsWorkerAndReportsStage")
     } | {
         (package + "ConnectionLabUiIntegrationTest", name) for name in (
             "customFormPersistsReopensAndSupportsKeyboardActivationWithIme", "invalidInputAndSlipnetMaskingSurviveRecreation")
@@ -33,6 +33,8 @@ if os.environ.get("REQUIRE_FULL_RUNTIME") == "true":
         (package + "ConnectionCenterUiIntegrationTest", name) for name in (
             "mainScreenOpensWindowsConditionGroupsAndExplicitSlipnetImport", "matrixSurvivesRecreationAndKeyboardCanOpenSlipnetWithoutLeakingUri")
     }
+    required |= {(package + "MainConditionsUiIntegrationTest", name) for name in (
+        "mainRowsSelectExactVariantsWithTouchKeyboardDpadAndRecreation", "mainTestAllMeasuresEachNormalRowWithoutChangingSelection")}
     assert all(outcomes.get(test) == "PASS" for test in required), {
         test: outcomes.get(test, "MISSING") for test in required if outcomes.get(test) != "PASS"
     }

@@ -356,7 +356,35 @@ class RootedParityIntegrationTest {
         fail("Timed out waiting for $label; journal=${journal().takeLast(3000)}")
     }
 
-    private class HttpFixture : Closeable {
+    @Test fun zapretStartupFailureStopsItsWorkerAndReportsStage() {
+        val uid = context.applicationInfo.uid
+        val runtime = "/data/local/tmp/v2app-zapret-start-failure-$uid"
+        val lib = File(context.filesDir, "ci-failure-zapret-lib.lua")
+        val anti = File(context.filesDir, "ci-failure-zapret-antidpi.lua")
+        context.assets.open("zapret2/zapret-lib.lua").use { input -> lib.outputStream().use { input.copyTo(it) } }
+        context.assets.open("zapret2/zapret-antidpi.lua").use { input -> anti.outputStream().use { input.copyTo(it) } }
+        val binary = File(context.applicationInfo.nativeLibraryDir, "libzapret2_nfqws.so").absolutePath
+        val strategy = requireNotNull(Zapret2ProfileManager.find(Zapret2ProfileManager.TLS_GENERIC_ID))
+        val script = Zapret2RuntimeManager.buildStartScript(binary, lib.absolutePath, anti.absolutePath,
+            runtime, "$runtime/zapret-lib.lua", "$runtime/zapret-antidpi.lua", "$runtime/pid", "$runtime/log",
+            "$runtime/exit", listOf("127.0.0.1"), 443, strategy.l7,
+            Zapret2ProfileManager.buildStrategyArguments(strategy), listOf(19981))
+        try {
+            // Fail the actual rule installation after the real native NFQUEUE worker starts.
+            val result = RootShell.runScript(context, "ci-zapret-start-failure.sh", "iptables() { return 77; }\n" + script)
+            assertFalse("Injected installation failure is preserved", result.success)
+            assertTrue(result.output, result.output.contains("stage=iptables-v4"))
+            val pid = Regex("V2APP_ZAPRET_ERROR[^\\n]*pid=(\\d+)").find(result.output)?.groupValues?.get(1)
+            assertNotNull("Failure identifies its worker", pid)
+            assertFalse("Failed setup must not leave the native worker alive", root("kill -0 $pid 2>/dev/null").success)
+            assertFalse("Failed setup must not leave packet rules", root("iptables -t mangle -S V2APP_ZAPRET2 2>/dev/null").success)
+        } finally {
+            lib.delete(); anti.delete()
+            root("rm -rf '$runtime'")
+        }
+    }
+
+    internal class HttpFixture : Closeable {
         private val server = ServerSocket(0)
         private val executor = Executors.newCachedThreadPool()
         val port: Int get() = server.localPort

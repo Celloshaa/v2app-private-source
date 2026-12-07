@@ -36,10 +36,18 @@ class ConnectionCenterContractTest {
         }
     }
 
+    @Test fun diagnosticsDoNotExposeConnectionUrisCredentialsOrIds() {
+        val diagnostic = ProfilePresentation.diagnostic("failure vless://private@server password=hidden 22222222-2222-2222-2222-222222222222")
+        assertFalse(diagnostic.contains("private"))
+        assertFalse(diagnostic.contains("hidden"))
+        assertFalse(diagnostic.contains("22222222"))
+        assertTrue(diagnostic.contains("failure"))
+    }
+
     @Test fun connectBestRequiresCurrentPassingConditionAndNeverTreatsFailureAsConnected() {
         fun condition(id: String, status: ConnectionTestStatus?, elapsed: Long) = MatrixCondition(
             MatrixTarget("node", id, "current-identity"), ConnectionStrategyItem(id, id),
-            status?.let { ConnectionLabResult("node", id, it, "egress", elapsedMillis = elapsed) })
+            status?.let { ConnectionLabResult("node", id, it, "egress", evidence = "egress_delay_ms=$elapsed", elapsedMillis = 1000 - elapsed) })
         val node = MatrixNode("node", "masked", false, listOf(
             condition("failed", ConnectionTestStatus.FAIL, 1), condition("unverified", null, 0),
             condition("slow", ConnectionTestStatus.PASS, 200), condition("fast", ConnectionTestStatus.PASS, 20)))

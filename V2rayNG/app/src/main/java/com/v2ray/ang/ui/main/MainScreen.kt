@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.main
 
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -47,6 +48,11 @@ fun MainScreen(
     onNavigate: (MainDestination) -> Unit,
 ) {
     val uiState by mainViewModel.uiState.collectAsStateWithLifecycle()
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        onAction(MainAction.SetConditionsVisible(true))
+        onPauseOrDispose { onAction(MainAction.SetConditionsVisible(false)) }
+    }
+    val conditionState by mainViewModel.conditionState.collectAsStateWithLifecycle()
     val groups = uiState.groups
     val isLoading by mainViewModel.isLoading.collectAsStateWithLifecycle()
     val isRunning = uiState.isRunning
@@ -203,6 +209,14 @@ fun MainScreen(
             val layoutDirection = LocalLayoutDirection.current
 
             Column(Modifier.fillMaxSize().padding(innerPadding)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                    Button(onClick = { onAction(MainAction.TestRealAllServers) }, enabled = !conditionState.busy) {
+                        Text(stringResource(R.string.v2_test_all_real))
+                    }
+                    if (conditionState.busy) OutlinedButton(onClick = { onAction(MainAction.CancelTesting) }) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
+                }
                 Button(onClick = { onNavigate(MainDestination.ConnectionCenter) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                     Text(stringResource(R.string.v2_connection_center))
                 }

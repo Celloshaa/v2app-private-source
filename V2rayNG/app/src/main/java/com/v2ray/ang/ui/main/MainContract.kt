@@ -35,6 +35,8 @@ data class MainUiState(
  * All possible user interaction intents
  */
 sealed interface MainAction {
+    data class SetConditionsVisible(val visible: Boolean) : MainAction
+    data class Condition(val action: com.v2ray.ang.ui.bypass.ConnectionCenterAction) : MainAction
     data object Initialize : MainAction
     data object RefreshGroups : MainAction
     data object ToggleService : MainAction

@@ -25,6 +25,10 @@ on:
         description: Reuse green full JVM evidence after a CI-only ARM gate correction
         type: string
         default: ''
+      focused_contracts:
+        description: Run changed JVM contracts alongside the focused runtime gate
+        type: boolean
+        default: false
       owner_matrix:
         description: Run the owner-authorized live profile report once (runtime scope)
         type: boolean
@@ -396,7 +400,7 @@ jobs:
           key: v2app-android-private-ci-signing-v1
 
       - name: Run smallest changed contracts
-        if: inputs.scope == 'contracts' || (inputs.scope == 'runtime' && inputs.owner_matrix)
+        if: inputs.scope == 'contracts' || (inputs.scope == 'runtime' && (inputs.owner_matrix || inputs.focused_contracts))
         working-directory: V2rayNG
         run: |
           ./gradlew --build-cache testFdroidDebugUnitTest \
@@ -564,7 +568,7 @@ jobs:
               jvm_verification_run_id: jvmRun,
               jvm_verification_jobs: jvmJobs.jobs.map(j=>({id:j.id,name:j.name,conclusion:j.conclusion,
                 full_jvm: j.steps.find(s=>s.name === 'Final full JVM verification')?.conclusion})),
-              build_job_id: job?.id, abi: 'armeabi-v7a', version: '2.3.14-v2-armv7',
+              build_job_id: job?.id, abi: 'armeabi-v7a', version: '2.3.15-v2-armv7',
               apk: 'V2App-v2-android-armeabi-v7a.apk',
               apk_sha256: digest('delivery/V2App-v2-android-armeabi-v7a.apk'),
               native: Object.fromEntries(fs.readdirSync('V2rayNG/app/libs/armeabi-v7a')
