@@ -345,9 +345,10 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: |
+            V2rayNG/app/libs/arm64-v8a/libslipnet_exec.so
             V2rayNG/app/libs/armeabi-v7a/libslipnet_exec.so
             V2rayNG/app/libs/x86_64/libslipnet_exec.so
-          key: slipnet-android-linux-94b255f3-v1
+          key: slipnet-android-linux-94b255f3-arm64-v2
 
       - name: Build pinned SlipNet CLI payloads
         if: inputs.scope != 'contracts' && steps.slipnet-cache.outputs.cache-hit != 'true'
@@ -358,6 +359,7 @@ jobs:
           mkdir -p             V2rayNG/app/libs/arm64-v8a             V2rayNG/app/libs/armeabi-v7a             V2rayNG/app/libs/x86_64
 
           pushd SlipNet/cli
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w -X main.version=v2.5.5" -o "$GITHUB_WORKSPACE/V2rayNG/app/libs/arm64-v8a/libslipnet_exec.so" .
           CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7             go build -trimpath -ldflags="-s -w -X main.version=v2.5.5"             -o "$GITHUB_WORKSPACE/V2rayNG/app/libs/armeabi-v7a/libslipnet_exec.so" .
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64             go build -trimpath -ldflags="-s -w -X main.version=v2.5.5"             -o "$GITHUB_WORKSPACE/V2rayNG/app/libs/x86_64/libslipnet_exec.so" .
           popd
@@ -370,9 +372,10 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: |
+            V2rayNG/app/libs/arm64-v8a/libslipnet_exec.so
             V2rayNG/app/libs/armeabi-v7a/libslipnet_exec.so
             V2rayNG/app/libs/x86_64/libslipnet_exec.so
-          key: slipnet-android-linux-94b255f3-v1
+          key: slipnet-android-linux-94b255f3-arm64-v2
 
       - name: Setup Java
         uses: actions/setup-java@v6.1.0
@@ -537,10 +540,10 @@ jobs:
             ${{ env.ANDROID_HOME }}/system-images/android-35/google_apis/x86_64
           key: v2app-root-emulator-api35-google-x86_64-v2
 
-      - name: Build device-test ARMv7 APK
+      - name: Build device-test ARMv7 and universal ARM APKs
         if: inputs.scope == 'device'
         working-directory: V2rayNG
-        run: ./gradlew --build-cache -PABI_FILTERS=armeabi-v7a assembleFdroidRelease
+        run: ./gradlew --build-cache '-PABI_FILTERS=armeabi-v7a;arm64-v8a' -PUNIVERSAL_APK=true assembleFdroidRelease
 
       - name: Retain generated device signing identity
         if: inputs.scope == 'device' && steps.signing-cache.outputs.cache-hit != 'true'
@@ -549,7 +552,7 @@ jobs:
           path: ~/.android/debug.keystore
           key: v2app-android-private-ci-signing-v1
 
-      - name: Stage device-test ARMv7 APK
+      - name: Stage device-test ARM APKs
         if: inputs.scope == 'device'
         shell: bash
         run: |
@@ -558,13 +561,16 @@ jobs:
           APK="$(find V2rayNG/app/build/outputs/apk/fdroid/release -maxdepth 1 -type f -name '*armeabi-v7a.apk' -print -quit)"
           test -n "$APK"
           cp "$APK" device-delivery/V2App-device-armv7.apk
-          sha256sum device-delivery/V2App-device-armv7.apk > device-delivery/SHA256SUMS
+          UNIVERSAL="$(find V2rayNG/app/build/outputs/apk/fdroid/release -maxdepth 1 -type f -name '*universal.apk' -print -quit)"
+          test -n "$UNIVERSAL"
+          cp "$UNIVERSAL" device-delivery/V2App-device-universal-arm.apk
+          sha256sum device-delivery/*.apk > device-delivery/SHA256SUMS
 
-      - name: Upload device-test ARMv7 APK
+      - name: Upload device-test ARM APKs
         if: inputs.scope == 'device'
         uses: actions/upload-artifact@v6
         with:
-          name: V2App-device-armv7-${{ github.sha }}
+          name: V2App-device-apks-${{ github.sha }}
           path: device-delivery/
           if-no-files-found: error
           retention-days: 1

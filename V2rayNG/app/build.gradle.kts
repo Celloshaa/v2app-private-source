@@ -32,7 +32,7 @@ android {
                         "x86"
                     )
                 }
-                isUniversalApk = abiFilterList.isNullOrEmpty()
+                isUniversalApk = abiFilterList.isNullOrEmpty() || project.findProperty("UNIVERSAL_APK") == "true"
             }
         }
 
