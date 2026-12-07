@@ -10,5 +10,6 @@ data class TestServiceMessage(
     val strategyId: String = "",
     val domainField: String = "",
     val domainCandidate: String = "",
+    val standardLatency: Boolean = false,
 ) : Serializable
 

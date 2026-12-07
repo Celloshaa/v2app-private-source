@@ -25,7 +25,7 @@ class ConnectionCenterUiIntegrationTest {
     @get:Rule val compose = createEmptyComposeRule()
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
-    @Test fun mainScreenOpensWindowsConditionGroupsAndExplicitSlipnetImport() {
+    @Test fun advancedCenterShowsWindowsConditionsAndSlipnetImport() {
         val id = "ci-center-ui"
         val profile = ProfileItem.create(EConfigType.VLESS).apply {
             remarks = "CI visible V2 configuration"; server = "example.com"; serverPort = "443"
@@ -33,10 +33,7 @@ class ConnectionCenterUiIntegrationTest {
         }
         MmkvManager.encodeServerConfig(id, profile)
         try {
-            ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java)).use {
-                compose.waitUntil(20_000) { compose.onAllNodesWithText("Connection Center · Normal / Zapret2 / SlipNet").fetchSemanticsNodes().isNotEmpty() }
-                compose.onNode(hasText("Connection Center · Normal / Zapret2 / SlipNet") and
-                    SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)).performClick()
+            ActivityScenario.launch<ConnectionCenterActivity>(Intent(context, ConnectionCenterActivity::class.java)).use {
                 compose.waitUntil(10_000) { compose.onAllNodesWithText(profile.remarks).fetchSemanticsNodes().isNotEmpty() }
                 val ownCard = hasAnyAncestor(hasTestTag("connection-node-$id"))
                 compose.onNode(hasText("Normal · four conditions") and ownCard).performScrollTo().assertIsDisplayed()

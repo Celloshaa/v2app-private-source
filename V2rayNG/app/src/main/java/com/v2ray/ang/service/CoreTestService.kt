@@ -116,7 +116,7 @@ class CoreTestService : Service() {
         val requestId = intent.getStringExtra(MessageHelper.EXTRA_REQUEST_ID).orEmpty()
         when (message.key) {
             AppConfig.MSG_MEASURE_CONFIG_START -> handleMeasureStart(message, startId, requestId)
-            AppConfig.MSG_MEASURE_CONFIG_CANCEL -> handleMeasureCancel()
+            AppConfig.MSG_MEASURE_CONFIG_CANCEL -> handleMeasureCancel(requestId)
             AppConfig.MSG_CONNECTION_LAB_START -> handleConnectionLabStart(message, startId, requestId)
             AppConfig.MSG_CONNECTION_LAB_CANCEL -> handleConnectionLabCancel(requestId)
             else -> {
@@ -197,7 +197,12 @@ class CoreTestService : Service() {
         }
     }
 
-    private fun handleMeasureCancel() {
+    private fun handleMeasureCancel(requestId: String) {
+        if (requestId.isNotBlank()) {
+            cancelWorkers(requestId)
+            stopIfIdle()
+            return
+        }
         LogUtil.i(
             AppConfig.TAG,
             "CoreTestService received cancel message, cancelling ${activeWorkers.size} workers and ${activeConnectionLabJobs.size} Connection Lab jobs",
@@ -232,7 +237,7 @@ class CoreTestService : Service() {
             try {
                 val result = if (message.domainField.isNotBlank()) {
                     DomainCandidateResolver.verify(this@CoreTestService, nodeId, message.domainField, message.domainCandidate)
-                } else ConnectionLabManager.test(this@CoreTestService, nodeId, strategyId)
+                } else ConnectionLabManager.test(this@CoreTestService, nodeId, strategyId, standardLatency = message.standardLatency)
                 MessageHelper.sendMsg2UI(
                     this@CoreTestService,
                     AppConfig.MSG_CONNECTION_LAB_RESULT,
@@ -303,13 +308,18 @@ class CoreTestService : Service() {
         }
     }
 
-    private fun cancelWorkers() {
+    private fun cancelWorkers(requestedId: String = "") {
         // Reply for each cancelled request, never for a newer UI request that has not started here.
         activeWorkers.entries.toList().forEach { (worker, requestId) ->
-            if (activeWorkers.remove(worker, requestId)) {
+            if (matchesTestRequest(requestedId, requestId) && activeWorkers.remove(worker, requestId)) {
                 worker.cancel()
                 MessageHelper.sendMsg2UI(this, AppConfig.MSG_MEASURE_CONFIG_CANCEL, "", requestId)
             }
         }
     }
 }
+
+
+/** A normal main-list cancellation must not stop another request or native test owner. */
+internal fun matchesTestRequest(requestedId: String, candidateId: String): Boolean =
+    requestedId.isBlank() || requestedId == candidateId

@@ -614,9 +614,12 @@
     <string name="v2_probe_hint">Smart Test checks isolated SOCKS egress. IPv6 tunnel settings take effect when connecting; a PASS is not a live connection.</string>
     <string name="v2_test_condition">Smart Test %1$s · %2$s</string>
     <string name="v2_connect_condition">Connect %1$s · %2$s</string>
-    <string name="v2_test_all_real">Test all · real delay</string>
     <string name="v2_select_condition">Select %1$s · %2$s</string>
     <string name="v2_test_isolation">Cannot isolate from the active connection</string>
     <string name="v2_test_cancelled">Cancelled</string>
     <string name="v2_test_failed">Failed · see reason below</string>
+    <string name="v2_real_test_failed">Delay test failed</string>
+    <string name="v2_section_normal">Normal</string>
+    <string name="v2_section_zapret">Zapret2</string>
+    <string name="v2_section_slipnet">SlipNet</string>
 </resources>

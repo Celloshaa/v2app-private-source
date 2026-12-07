@@ -31,10 +31,10 @@ if os.environ.get("REQUIRE_FULL_RUNTIME") == "true":
             "customFormPersistsReopensAndSupportsKeyboardActivationWithIme", "invalidInputAndSlipnetMaskingSurviveRecreation")
     } | {
         (package + "ConnectionCenterUiIntegrationTest", name) for name in (
-            "mainScreenOpensWindowsConditionGroupsAndExplicitSlipnetImport", "matrixSurvivesRecreationAndKeyboardCanOpenSlipnetWithoutLeakingUri")
+            "advancedCenterShowsWindowsConditionsAndSlipnetImport", "matrixSurvivesRecreationAndKeyboardCanOpenSlipnetWithoutLeakingUri")
     }
     required |= {(package + "MainConditionsUiIntegrationTest", name) for name in (
-        "mainRowsSelectExactVariantsWithTouchKeyboardDpadAndRecreation", "mainTestAllMeasuresEachNormalRowWithoutChangingSelection")}
+        "mainRowsSelectExactVariantsWithTouchKeyboardDpadAndRecreation", "mainTestAllMeasuresEachNormalRowWithoutChangingSelection", "plusMenuOffersSlipnetAsANormalProfileFamily")}
     assert all(outcomes.get(test) == "PASS" for test in required), {
         test: outcomes.get(test, "MISSING") for test in required if outcomes.get(test) != "PASS"
     }

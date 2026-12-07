@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.v2ray.ang.R
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.dto.entities.SubscriptionItem
@@ -55,6 +56,7 @@ class MainConditionsUiIntegrationTest {
                 compose.onNodeWithTag(directTag).performScrollTo()
                 InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
                 compose.onNodeWithTag(directTag).performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+                compose.waitUntil(10_000) { compose.onAllNodes(isFocused() and hasTestTag(directTag)).fetchSemanticsNodes().isNotEmpty() }
                 compose.onNodeWithTag(directTag).assertIsFocused().performKeyInput { pressKey(Key.Enter) }
                 compose.waitUntil(10_000) { ConnectionStrategyManager.getPreferredStrategyId(id, profile) == direct }
                 scenario.recreate()
@@ -68,6 +70,15 @@ class MainConditionsUiIntegrationTest {
         } finally {
             MmkvManager.removeSubscription(group)
             MmkvManager.encodeSettings(AppConfig.CACHE_SUBSCRIPTION_ID, previousGroup)
+        }
+    }
+
+    @Test fun plusMenuOffersSlipnetAsANormalProfileFamily() {
+        ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java)).use {
+            compose.onNodeWithContentDescription(context.getString(R.string.acc_add)).performClick()
+            compose.onNodeWithText(context.getString(R.string.v2_add_slipnet)).performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("SlipNet URI").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("SlipNet URI").assertIsDisplayed()
         }
     }
 
@@ -91,7 +102,8 @@ class MainConditionsUiIntegrationTest {
             try {
                 ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java)).use {
                     compose.waitUntil(20_000) { compose.onAllNodesWithTag("main-conditions-$id").fetchSemanticsNodes().isNotEmpty() }
-                    compose.onNodeWithText("Test all · real delay").performClick()
+                    compose.onNodeWithContentDescription(context.getString(R.string.acc_more)).performClick()
+                    compose.onNodeWithText(context.getString(R.string.title_real_ping_all_server)).performScrollTo().performClick()
                     compose.waitUntil(60_000) {
                         ConnectionStrategyManager.directStrategyIds.all { condition ->
                             val record = MmkvManager.decodeSettingsString("v2app.matrix.result.$id.$condition")

@@ -113,16 +113,16 @@ class MainViewModel(
     private val mutableConditions = MutableStateFlow(ConnectionCenterState())
     val conditionState = mutableConditions.asStateFlow()
 
-    private fun conditions(): ConnectionConditionController = conditionController ?: ConnectionConditionController(getApplication(), viewModelScope).also { controller ->
+    private fun conditions(): ConnectionConditionController = conditionController ?: ConnectionConditionController(getApplication(), viewModelScope, standardTests = true).also { controller ->
         conditionController = controller
         viewModelScope.launch {
             controller.state.collect { state ->
-                val busyChanged = mutableConditions.value.busy != state.busy
+                val busyChanged = mutableConditions.value.testing != state.testing
                 mutableConditions.value = state
                 _uiState.update {
                     val selected = it.copy(selectedGuid = state.selectedNodeId ?: it.selectedGuid)
-                    if (busyChanged) selected.copy(isTesting = state.busy || testRequests.isTesting,
-                        status = if (state.busy) MainStatus.Testing else if (it.isRunning) MainStatus.Connected else MainStatus.Disconnected)
+                    if (busyChanged) selected.copy(isTesting = state.testing || testRequests.isTesting,
+                        status = if (state.testing) MainStatus.Testing else if (it.isRunning) MainStatus.Connected else MainStatus.Disconnected)
                     else selected
                 }
             }
@@ -299,7 +299,10 @@ class MainViewModel(
         when (action) {
             MainAction.Initialize -> initialize()
             MainAction.RefreshGroups -> setupGroupTab(forceRefresh = true)
-            MainAction.TestAllServers -> testAllRealPing(true)
+            MainAction.TestAllServers -> {
+                cancelAllPing()
+                conditions().dispatch(ConnectionCenterAction.TestNodes(currentServers().map { it.guid }.toSet(), onlyTcp = true))
+            }
             MainAction.TestRealAllServers -> {
                 cancelAllPing()
                 conditions().dispatch(ConnectionCenterAction.TestNodes(currentServers().map { it.guid }.toSet()))

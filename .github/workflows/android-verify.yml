@@ -406,7 +406,8 @@ jobs:
           ./gradlew --build-cache testFdroidDebugUnitTest \
             --tests com.v2ray.ang.bypass.ConnectionParityContractTest \
             --tests com.v2ray.ang.bypass.RemainingParityContractTest \
-            --tests com.v2ray.ang.bypass.ConnectionCenterContractTest
+            --tests com.v2ray.ang.bypass.ConnectionCenterContractTest \
+            --tests com.v2ray.ang.service.TestRequestOwnershipTest
 
       - name: Final full JVM verification
         if: inputs.scope == 'full' && inputs.jvm_evidence_run_id == ''

@@ -25,6 +25,7 @@ object ConnectionLabManager {
         context: Context,
         nodeId: String,
         strategyId: String,
+        standardLatency: Boolean = false,
     ): ConnectionLabResult = withContext(Dispatchers.IO) {
         val startedAt = System.currentTimeMillis()
         val node = MmkvManager.decodeServerConfig(nodeId)
@@ -140,7 +141,9 @@ object ConnectionLabManager {
             }
 
             currentCoroutineContext().ensureActive()
-            val delay = IsolatedConditionProbe.measure(context, config.content, strategyId, SettingsManager.getDelayTestUrl())
+            val delay = if (standardLatency) {
+                CoreNativeManager.measureOutboundDelay(config.content, SettingsManager.getDelayTestUrl())
+            } else IsolatedConditionProbe.measure(context, config.content, strategyId, SettingsManager.getDelayTestUrl())
             currentCoroutineContext().ensureActive()
             if (delay < 0) {
                 failure(nodeId, strategyId, startedAt, "egress", "Validated egress probe failed.")

@@ -23,6 +23,10 @@ data class ConnectionLabResult(
     val evidence: String = "",
     val elapsedMillis: Long = 0L,
 ) : Serializable {
+    val displayDelayMillis: Long? get() = realDelayMillis ?: if (status == ConnectionTestStatus.PASS)
+        evidence.substringAfter("tcp_delay_ms=", "").substringBefore(' ').toLongOrNull()?.takeIf { it >= 0 }
+    else null
+
     /** Measured HTTP request latency, excluding native setup and teardown. */
     val realDelayMillis: Long? get() = if (status == ConnectionTestStatus.PASS)
         evidence.substringAfter("egress_delay_ms=", "").substringBefore(' ').toLongOrNull()?.takeIf { it >= 0 }
