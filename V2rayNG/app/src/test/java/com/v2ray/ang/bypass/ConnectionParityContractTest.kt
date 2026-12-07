@@ -129,7 +129,7 @@ class ConnectionParityContractTest {
             sourcePorts = listOf(43123),
         )
 
-        assertFalse("Android nfqws must retain root privileges for raw packet sending", script.contains("--uid="))
+        assertFalse(script.contains("--uid="), "Android nfqws must retain root privileges for raw packet sending")
         assertTrue(script.contains("--qnum=300"))
     }
 
