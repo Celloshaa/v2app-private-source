@@ -394,13 +394,20 @@ jobs:
           echo "sdk.dir=$ANDROID_HOME" > V2rayNG/local.properties
           chmod 755 V2rayNG/gradlew
 
-      - name: Preserve private CI install signing identity
+      - name: Restore durable private CI install signing identity
         if: inputs.scope != 'contracts'
         id: signing-cache
-        uses: actions/cache/restore@v6
-        with:
-          path: ~/.android/debug.keystore
-          key: v2app-android-private-ci-signing-v1
+        shell: bash
+        env:
+          PRIVATE_KEYSTORE_B64: ${{ secrets.ANDROID_PRIVATE_CI_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          test -n "$PRIVATE_KEYSTORE_B64" || { echo "Private Android signing identity is missing"; exit 1; }
+          KEYSTORE="$RUNNER_TEMP/v2app-private.keystore"
+          printf '%s' "$PRIVATE_KEYSTORE_B64" | base64 --decode > "$KEYSTORE"
+          chmod 600 "$KEYSTORE"
+          echo "V2APP_ANDROID_KEYSTORE=$KEYSTORE" >> "$GITHUB_ENV"
+          echo 'cache-hit=true' >> "$GITHUB_OUTPUT"
 
       - name: Run smallest changed contracts
         if: inputs.scope == 'contracts' || (inputs.scope == 'runtime' && (inputs.owner_matrix || inputs.focused_contracts))

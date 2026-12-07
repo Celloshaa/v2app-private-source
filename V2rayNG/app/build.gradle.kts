@@ -39,6 +39,12 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs.getByName("debug") {
+        System.getenv("V2APP_ANDROID_KEYSTORE")?.takeIf { it.isNotBlank() }?.let {
+            storeFile = file(it)
+        }
+    }
+
     buildTypes {
         release {
             // Private owner APK: reuse the hosted CI key for install/upgrade continuity.
