@@ -1,3 +1,5 @@
+> **Latest owner override — 2026-12-07:** source changes and handoff only; no further workflow/build/APK/release dispatch. Read [HANDOFF_ANDROID_MAINLIST_SOURCE_ONLY.md](HANDOFF_ANDROID_MAINLIST_SOURCE_ONLY.md) for the current main-list UI contract, exact source checkpoint, passing/failing evidence, and Samsung log limits. Earlier automatic build/release instructions below are superseded by this owner instruction.
+
 # CODEX HANDOFF - Finish V2App Android ARMv7 APK
 
 ## 1. Owner objective
