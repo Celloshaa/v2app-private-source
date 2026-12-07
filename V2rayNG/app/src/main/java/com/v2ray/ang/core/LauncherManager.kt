@@ -6,6 +6,7 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
+import com.v2ray.ang.bypass.ConnectionStrategyManager
 import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.fmt.SlipNetFmt
@@ -97,6 +98,17 @@ object LauncherManager {
         if (!validEndpoint) {
             LogUtil.e(AppConfig.TAG, "LauncherManager: Invalid server configuration")
             error(context.getString(R.string.toast_config_file_invalid))
+        }
+
+        var strategyId = ConnectionStrategyManager.getPreferredStrategyId(guid, config)
+        if (!ConnectionStrategyManager.hasPreferredStrategy(guid) && ConnectionStrategyManager.isZapretEligibleNode(config)) {
+            strategyId = ConnectionStrategyManager.defaultZapretStrategyId(config, false, RootManager.isRootAvailable())
+                ?: strategyId
+        }
+        if (ConnectionStrategyManager.isZapretStrategy(strategyId)) {
+            check(ConnectionStrategyManager.setPreferredStrategyId(guid, config, strategyId)) {
+                context.getString(R.string.toast_zapret_settings_failed)
+            }
         }
 
         SettingsManager.refreshRuntimeSocksPort()

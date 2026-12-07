@@ -22,6 +22,12 @@ object ConnectionStrategyManager {
 
     private const val PREF_PREFIX = "v2app.connection_strategy."
 
+    fun hasPreferredStrategy(guid: String): Boolean =
+        !MmkvManager.decodeSettingsString(preferenceKey(guid)).isNullOrBlank()
+
+    fun defaultZapretStrategyId(profile: ProfileItem, hasPreference: Boolean, rootAvailable: Boolean): String? =
+        if (!hasPreference && rootAvailable && isZapretEligibleNode(profile)) Zapret2ProfileManager.TLS_MULTISPLIT_ID else null
+
     fun getCompatibleStrategies(profile: ProfileItem): List<ConnectionStrategyItem> {
         if (profile.configType == EConfigType.SLIPNET) {
             return listOf(

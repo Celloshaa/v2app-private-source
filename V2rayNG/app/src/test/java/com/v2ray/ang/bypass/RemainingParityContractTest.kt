@@ -6,6 +6,15 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class RemainingParityContractTest {
+    @Test fun automaticZapretDefaultRequiresRootAndPreservesExplicitChoices() {
+        assertEquals(Zapret2ProfileManager.TLS_MULTISPLIT_ID,
+            ConnectionStrategyManager.defaultZapretStrategyId(node(), false, true))
+        assertNull(ConnectionStrategyManager.defaultZapretStrategyId(node(), false, false))
+        assertNull(ConnectionStrategyManager.defaultZapretStrategyId(node(), true, true))
+        assertNull(ConnectionStrategyManager.defaultZapretStrategyId(node().copy(configType = EConfigType.SLIPNET), false, true))
+        assertNull(ConnectionStrategyManager.defaultZapretStrategyId(node().copy(security = ""), false, true))
+    }
+
     private fun node() = ProfileItem.create(EConfigType.VLESS).apply {
         server = "edge.example.com"; serverPort = "443"; network = "ws"; security = "tls"
         host = "front.example.com"; sni = "tls.example.com"; path = "/ws"; password = "secret"

@@ -1,6 +1,7 @@
 package com.v2ray.ang.bypass
 
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.handler.SessionTrafficUsage
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.root.Zapret2RuntimeManager
@@ -15,6 +16,20 @@ class ConnectionParityContractTest {
     fun freshInstallDefaultsEnableSerialResolutionAndTrafficStats() {
         assertEquals("2", AppConfig.DEFAULT_OUTBOUND_DOMAIN_RESOLVE_METHOD)
         assertTrue(AppConfig.DEFAULT_SPEED_ENABLED)
+        assertEquals("https://1.1.1.1/dns-query", AppConfig.DNS_PROXY)
+    }
+
+    @Test
+    fun sessionUsageAccumulatesResetOnReadDeltasAndStartsFresh() {
+        val usage = SessionTrafficUsage()
+        usage.add(120, 2048)
+        usage.add(80, 4096)
+        usage.add(0, 0)
+        assertEquals(200L, usage.uplink)
+        assertEquals(6144L, usage.downlink)
+        val nextSession = SessionTrafficUsage()
+        assertEquals(0L, nextSession.uplink)
+        assertEquals(0L, nextSession.downlink)
     }
 
     @Test

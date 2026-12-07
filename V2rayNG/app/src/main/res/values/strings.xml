@@ -622,4 +622,6 @@
     <string name="v2_section_normal">Normal</string>
     <string name="v2_section_zapret">Zapret2</string>
     <string name="v2_section_slipnet">SlipNet</string>
+    <string name="notification_session_usage">Session used: %1$s ↑ · %2$s ↓</string>
+    <string name="toast_zapret_settings_failed">Could not save Zapret startup settings.</string>
 </resources>

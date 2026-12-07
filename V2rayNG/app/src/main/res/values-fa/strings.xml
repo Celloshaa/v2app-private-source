@@ -564,4 +564,6 @@
     <string name="sub_info_open_page">باز کردن صفحه اطلاعات اشتراک</string>
     <string name="sub_info_unlimited">نامحدود</string>
 
+    <string name="notification_session_usage">مصرف این اتصال: %1$s ↑ · %2$s ↓</string>
+    <string name="toast_zapret_settings_failed">ذخیره تنظیمات راه‌اندازی زپرت انجام نشد.</string>
 </resources>
