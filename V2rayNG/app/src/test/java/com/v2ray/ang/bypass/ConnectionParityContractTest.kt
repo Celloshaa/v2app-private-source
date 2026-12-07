@@ -4,6 +4,7 @@ import com.v2ray.ang.AppConfig
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.root.Zapret2RuntimeManager
+import com.v2ray.ang.root.RootProxyManager
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -143,6 +144,16 @@ class ConnectionParityContractTest {
             listOf("--payload=tls_client_hello", "--lua-desync=multisplit:pos=1,midsld"),
             Zapret2ProfileManager.buildStrategyArguments(profile),
         )
+    }
+
+    @Test
+    fun injectedPacketsBypassRootCaptureBeforeAnyRouteMarkIsWritten() {
+        listOf("iptables", "ip6tables").forEach { tool ->
+            val script = RootProxyManager.buildMangleMarking(tool, 10294, false, false, emptyList())
+            val bypass = "$tool -t mangle -A ${AppConfig.ROOT_IPTABLES_CHAIN} -m mark --mark 0x40000000/0x40000000 -j RETURN"
+            assertTrue(script.contains(bypass))
+            assertTrue(script.indexOf(bypass) < script.indexOf("-j MARK"))
+        }
     }
 
     @Test

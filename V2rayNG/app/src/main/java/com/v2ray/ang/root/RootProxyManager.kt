@@ -259,7 +259,7 @@ object RootProxyManager {
      * - bypass mode: the selected apps go fully direct, everything else is captured;
      * - proxy mode: only the selected apps are captured.
      */
-    private fun buildMangleMarking(
+    internal fun buildMangleMarking(
         cmd: String,
         appUid: Int,
         perAppEnabled: Boolean,
@@ -271,6 +271,9 @@ object RootProxyManager {
         return buildString {
             appendLine("$cmd -t mangle -N $CHAIN 2>/dev/null || true")
             appendLine("$cmd -t mangle -F $CHAIN")
+            // nfqws injects as root, outside appUid. Keep its marked packets on physical egress.
+            val desyncMark = Zapret2RuntimeManager.FWMARK
+            appendLine("$cmd -t mangle -A $CHAIN -m mark --mark $desyncMark/$desyncMark -j RETURN")
             // the app's own core traffic (the real outbound) must not loop back into the tun.
             // The $FWMARK RETURN is kept defensively (hev itself only talks to loopback, which
             // the 127.0.0.0/8 bypass below already RETURNs).
@@ -374,6 +377,8 @@ object RootProxyManager {
             appendLine("ip6tables -t filter -N $chain 2>/dev/null || true")
             appendLine("ip6tables -t filter -F $chain")
             // never touch the helper, the core, loopback, NDP/link-local/multicast or LAN
+            val desyncMark = Zapret2RuntimeManager.FWMARK
+            appendLine("ip6tables -t filter -A $chain -m mark --mark $desyncMark/$desyncMark -j RETURN")
             appendLine("ip6tables -t filter -A $chain -m mark --mark $FWMARK -j RETURN")
             appendLine("ip6tables -t filter -A $chain -m owner --uid-owner $appUid -j RETURN")
             appendLine("ip6tables -t filter -A $chain -o lo -j RETURN")

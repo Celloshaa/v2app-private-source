@@ -24,7 +24,7 @@ object Zapret2RuntimeManager {
     private const val ASSET_LIB = "zapret2/zapret-lib.lua"
     private const val ASSET_ANTIDPI = "zapret2/zapret-antidpi.lua"
     private const val QUEUE_NUM = 300
-    private const val FWMARK = "0x40000000"
+    internal const val FWMARK = "0x40000000"
     private const val CHAIN = "V2APP_ZAPRET2"
     private const val STATE_FILE = "zapret2-state.properties"
     private const val STAGE_DIR = "zapret2-stage"
