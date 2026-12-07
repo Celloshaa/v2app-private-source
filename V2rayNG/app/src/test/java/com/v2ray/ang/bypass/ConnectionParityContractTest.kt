@@ -110,6 +110,30 @@ class ConnectionParityContractTest {
     }
 
     @Test
+    fun zapretStartScriptRetainsRootForRawPacketSend() {
+        val strategy = requireNotNull(Zapret2ProfileManager.find(Zapret2ProfileManager.TLS_GENERIC_ID))
+        val script = Zapret2RuntimeManager.buildStartScript(
+            binaryPath = "/data/app/libzapret2_nfqws.so",
+            stagedLuaLib = "/data/user/0/app/files/zapret-lib.lua",
+            stagedLuaAnti = "/data/user/0/app/files/zapret-antidpi.lua",
+            runtimeDir = "/data/local/tmp/v2app-zapret2-test",
+            runtimeLuaLib = "/data/local/tmp/v2app-zapret2-test/zapret-lib.lua",
+            runtimeLuaAnti = "/data/local/tmp/v2app-zapret2-test/zapret-antidpi.lua",
+            pidFile = "/data/local/tmp/v2app-zapret2-test/nfqws2.pid",
+            logFile = "/data/local/tmp/v2app-zapret2-test/nfqws2.log",
+            exitFile = "/data/user/0/app/files/zapret2-exit-test",
+            targets = listOf("203.0.113.10"),
+            port = 443,
+            l7 = strategy.l7,
+            strategyArgs = Zapret2ProfileManager.buildStrategyArguments(strategy),
+            sourcePorts = listOf(43123),
+        )
+
+        assertFalse("Android nfqws must retain root privileges for raw packet sending", script.contains("--uid="))
+        assertTrue(script.contains("--qnum=300"))
+    }
+
+    @Test
     fun nfqueueTestRuleIsScopedToOwnedSourcePortAndTarget() {
         val rules = Zapret2RuntimeManager.buildNfqueueRules(
             targets = listOf("203.0.113.10"),
