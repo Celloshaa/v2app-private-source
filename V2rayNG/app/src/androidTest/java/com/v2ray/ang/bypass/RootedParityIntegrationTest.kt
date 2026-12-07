@@ -152,6 +152,14 @@ class RootedParityIntegrationTest {
                 MmkvManager.setSelectServer(slow)
                 LauncherManager.restartService(context)
                 assertTrue("candidate reached owned HTTP response barrier", http.blocked.await(10, TimeUnit.SECONDS))
+                assertTrue(
+                    "root TUN must exist before final egress acceptance can complete",
+                    root("ip link show ${AppConfig.ROOT_TUN_NAME}").success,
+                )
+                assertTrue(
+                    "owned root rules must exist before final egress acceptance can complete",
+                    root("iptables -t mangle -S ${AppConfig.ROOT_IPTABLES_CHAIN}").success,
+                )
                 await("candidate in flight") { ConnectionRouteState.currentRoute() == null }
                 LauncherManager.stopService(context)
                 await("cancelled route TUN cleanup") { !root("ip link show ${AppConfig.ROOT_TUN_NAME}").success }

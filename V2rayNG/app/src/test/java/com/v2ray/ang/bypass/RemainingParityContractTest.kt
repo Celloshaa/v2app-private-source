@@ -86,8 +86,36 @@ class RemainingParityContractTest {
         assertTrue(Zapret2ProfileManager.validate(profile).success)
         assertFalse(Zapret2ProfileManager.isBuiltIn(profile.id))
         assertEquals(Zapret2ProfileManager.buildStrategyArguments(profile), Zapret2ProfileManager.buildStrategyArguments(profile.copy(name = "Renamed")))
-        listOf("tcpseg:cmd=reboot", "tcpseg:repeats=1001", "tcpseg:ip_id=bad", "tcpseg:pos=0:pos=1", "os_execute:cmd=x", "tcpseg:pos=0;reboot")
-            .forEach { assertFalse(Zapret2ProfileManager.validate(profile.copy(luaDesync = listOf(it))).success, it) }
+
+        val fakeR6 = requireNotNull(Zapret2ProfileManager.find(Zapret2ProfileManager.TLS_FAKE_R6_ID))
+        assertTrue(Zapret2ProfileManager.validate(fakeR6).success)
+        assertEquals(
+            listOf("--payload=tls_client_hello", "--lua-desync=fake:blob=fake_default_tls:repeats=6"),
+            Zapret2ProfileManager.buildStrategyArguments(fakeR6),
+        )
+        val fakeMd = requireNotNull(Zapret2ProfileManager.find(Zapret2ProfileManager.TLS_FAKE_MD_ID))
+        assertTrue(Zapret2ProfileManager.validate(fakeMd).success)
+        assertEquals(
+            listOf(
+                "--payload=tls_client_hello",
+                "--lua-desync=fake:blob=fake_default_tls:tcp_md5:tcp_seq=-10000",
+                "--lua-desync=multidisorder:pos=1,midsld",
+            ),
+            Zapret2ProfileManager.buildStrategyArguments(fakeMd),
+        )
+
+        listOf(
+            "tcpseg:cmd=reboot",
+            "tcpseg:repeats=1001",
+            "tcpseg:ip_id=bad",
+            "tcpseg:pos=0:pos=1",
+            "os_execute:cmd=x",
+            "tcpseg:pos=0;reboot",
+            "fake:blob=other_tls:repeats=6",
+            "tcpseg:tcp_md5",
+            "fake:tcp_md5=1",
+            "fake:tcp_seq=3000000",
+        ).forEach { assertFalse(Zapret2ProfileManager.validate(profile.copy(luaDesync = listOf(it))).success, it) }
         assertFalse(Zapret2ProfileManager.validate(profile.copy(destinationScope = "all")).success)
         assertFalse(Zapret2ProfileManager.validate(profile.copy(interfaceName = "eth0;reboot")).success)
         assertFalse(Zapret2ProfileManager.validate(profile.copy(name = "slipnet://secret")).success)

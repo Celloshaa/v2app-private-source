@@ -6,7 +6,7 @@ import com.v2ray.ang.util.JsonUtil
 /**
  * Production Zapret2 strategy authority shared by live routing and Smart Test.
  *
- * The two built-ins intentionally match the corrected Windows V2App contract.
+ * The bounded built-ins are source-derived from the corrected Windows V2App Zapret2 authority.
  * Validation happens before any root shell or native nfqws2 execution.
  */
 data class Zapret2ProfileDefinition(
@@ -34,6 +34,8 @@ object Zapret2ProfileManager {
     private const val CUSTOM_KEY = "v2app.zapret2.custom.v1"
     const val TLS_GENERIC_ID = "builtin:zapret2:tls-generic:v1"
     const val TLS_WS_ID = "builtin:zapret2:tls-ws:v1"
+    const val TLS_FAKE_R6_ID = "builtin:zapret2:tls-fake-r6:v1"
+    const val TLS_FAKE_MD_ID = "builtin:zapret2:tls-fake-md:v1"
 
     private val tokenRegex = Regex("^[A-Za-z0-9_.-]+$")
     private val positionsRegex = Regex("^[A-Za-z0-9,+\\-]+$")
@@ -58,6 +60,29 @@ object Zapret2ProfileManager {
             positions = "0,1",
             repeats = 260,
             ipId = "rnd",
+        ),
+        Zapret2ProfileDefinition(
+            id = TLS_FAKE_R6_ID,
+            name = "Zapret2 · fake TLS r6",
+            payload = "tls_client_hello",
+            l7 = "tls",
+            positions = "0,midsld",
+            repeats = 6,
+            ipId = "rnd",
+            luaDesync = listOf("fake:blob=fake_default_tls:repeats=6"),
+        ),
+        Zapret2ProfileDefinition(
+            id = TLS_FAKE_MD_ID,
+            name = "Zapret2 · fake md5/seq + multidisorder",
+            payload = "tls_client_hello",
+            l7 = "tls",
+            positions = "1,midsld",
+            repeats = 1,
+            ipId = "rnd",
+            luaDesync = listOf(
+                "fake:blob=fake_default_tls:tcp_md5:tcp_seq=-10000",
+                "multidisorder:pos=1,midsld",
+            ),
         ),
     )
 
@@ -147,6 +172,10 @@ object Zapret2ProfileManager {
                         "pos" -> value.isBlank() || value.length > 128 || !positionsRegex.matches(value)
                         "ip_id" -> value !in setOf("rnd", "seq", "zero")
                         "repeats" -> value.toIntOrNull() !in 1..1000
+                        "blob" -> function != "fake" || value != "fake_default_tls"
+                        "tcp_md5" -> function != "fake" || option != "tcp_md5"
+                        "tcp_seq" -> function != "fake" ||
+                            value.toIntOrNull()?.let { it in -2_000_000..2_000_000 } != true
                         else -> true
                     }
                 } || options.map { it.substringBefore('=') }.distinct().size != options.size) {

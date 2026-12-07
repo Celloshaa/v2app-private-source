@@ -59,6 +59,10 @@ import libv2ray.CoreController
 import libv2ray.ProcessFinder
 import java.lang.ref.SoftReference
 import java.net.InetSocketAddress
+import java.net.Proxy
+import java.util.concurrent.TimeUnit
+import okhttp3.OkHttpClient
+import okhttp3.Request
 
 object CoreServiceManager {
 
@@ -337,11 +341,6 @@ object CoreServiceManager {
             error("Core SOCKS endpoint did not become ready")
         }
 
-        val acceptedDelay = validateCurrentEgress()
-        if (acceptedDelay < 0) {
-            error("Core egress acceptance failed")
-        }
-
         // A root route is live only after its TUN, rules and helper are installed.
         // A changed Direct IPv6 condition must recreate root capture, including rollback.
         val routeIpv6 = restore?.ipv6 ?: MmkvManager.decodeSettingsBool(AppConfig.PREF_IPV6_ENABLED)
@@ -350,6 +349,13 @@ object CoreServiceManager {
             activeRootIpv6 = null
             check(RootProxyManager.start(service, routeIpv6)) { "Root networking acceptance failed" }
             activeRootIpv6 = routeIpv6
+        }
+
+        // Validate the exact final runtime path only after root capture is installed. Using the
+        // local SOCKS listener catches outbound failures that an internal core delay probe can miss.
+        val acceptedDelay = validateCurrentEgress()
+        if (acceptedDelay < 0) {
+            error("Final live SOCKS egress acceptance failed")
         }
 
         check(!stopping && switchGuard.mayRestore(token, expectedSelection, MmkvManager.getSelectServer())) { "Route request superseded" }
@@ -416,14 +422,36 @@ object CoreServiceManager {
     }
 
     private fun validateCurrentEgress(): Long {
-        val primary = runCatching {
-            coreController.measureDelay(SettingsManager.getDelayTestUrl())
-        }.getOrDefault(-1L)
-        if (primary >= 0) return primary
-        return runCatching {
-            coreController.measureDelay(SettingsManager.getDelayTestUrl(true))
-        }.getOrDefault(-1L)
+        val proxy = Proxy(
+            Proxy.Type.SOCKS,
+            InetSocketAddress(AppConfig.LOOPBACK, SettingsManager.getSocksPort()),
+        )
+        val client = OkHttpClient.Builder()
+            .proxy(proxy)
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .callTimeout(7, TimeUnit.SECONDS)
+            .build()
+        return try {
+            val primary = measureLiveSocksEgress(client, SettingsManager.getDelayTestUrl())
+            if (primary >= 0) primary
+            else measureLiveSocksEgress(client, SettingsManager.getDelayTestUrl(true))
+        } finally {
+            client.connectionPool.evictAll()
+            client.dispatcher.executorService.shutdown()
+        }
     }
+
+    private fun measureLiveSocksEgress(client: OkHttpClient, url: String): Long = runCatching {
+        val started = System.nanoTime()
+        client.newCall(Request.Builder().url(url).build()).execute().use { response ->
+            if (response.code in 200..399) {
+                ((System.nanoTime() - started) / 1_000_000).coerceAtLeast(1)
+            } else {
+                -1L
+            }
+        }
+    }.getOrDefault(-1L)
 
     /**
      * Stops the V2Ray core service.
@@ -572,6 +600,11 @@ object CoreServiceManager {
 
     private fun stopCandidate(service: Service) = synchronized(coreMutationLock) {
         ConnectionRouteState.clearLive()
+        if (service is CoreRootService) {
+            // Never leave device traffic redirected to a candidate core that is about to stop.
+            RootProxyManager.stop(service)
+            activeRootIpv6 = null
+        }
         runCatching { if (isRunning()) coreController.stopLoop() }
         browserDialer?.stop()
         browserDialer = null
