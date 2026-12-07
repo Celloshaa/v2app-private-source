@@ -70,6 +70,13 @@ object ConnectionStrategyManager {
             MmkvManager.encodeSettings(AppConfig.PREF_ROUTE_ONLY_ENABLED, directRouteOnly(normalized))
             MmkvManager.encodeSettings(AppConfig.PREF_IPV6_ENABLED, directIpv6(normalized))
         }
+        if (isZapretStrategy(normalized)) {
+            // Zapret's proven data path owns root routing and resolves the endpoint
+            // before dialing, without the DNS-hosts Happy Eyeballs path.
+            MmkvManager.encodeSettings(AppConfig.PREF_ROOT_MODE_ENABLE, true)
+            MmkvManager.encodeSettings(AppConfig.PREF_OUTBOUND_DOMAIN_RESOLVE_METHOD,
+                AppConfig.DEFAULT_OUTBOUND_DOMAIN_RESOLVE_METHOD)
+        }
         return MmkvManager.encodeSettings(preferenceKey(guid), normalized)
     }
 

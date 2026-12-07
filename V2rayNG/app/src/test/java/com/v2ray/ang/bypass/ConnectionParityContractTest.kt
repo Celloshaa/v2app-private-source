@@ -12,6 +12,12 @@ import org.junit.jupiter.api.Test
 
 class ConnectionParityContractTest {
     @Test
+    fun freshInstallDefaultsEnableSerialResolutionAndTrafficStats() {
+        assertEquals("2", AppConfig.DEFAULT_OUTBOUND_DOMAIN_RESOLVE_METHOD)
+        assertTrue(AppConfig.DEFAULT_SPEED_ENABLED)
+    }
+
+    @Test
     fun windowsZapretBuiltInsProduceExactProductionArguments() {
         val generic = requireNotNull(Zapret2ProfileManager.find(Zapret2ProfileManager.TLS_GENERIC_ID))
         val ws = requireNotNull(Zapret2ProfileManager.find(Zapret2ProfileManager.TLS_WS_ID))
