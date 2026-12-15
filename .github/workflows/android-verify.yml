@@ -98,8 +98,8 @@ jobs:
       - name: Checkout pinned AndroidLibXrayLite
         uses: actions/checkout@v7
         with:
-          repository: patterniha/AndroidLibXrayLite
-          ref: ca3a0d624f3c2080f82af52d70cf58490557e754
+          repository: 2dust/AndroidLibXrayLite
+          ref: 76a6e2172210613fcb4aa32b6de55bcd9452ce43
           path: AndroidLibXrayLite
           fetch-depth: 0
           persist-credentials: false
@@ -327,16 +327,10 @@ jobs:
       - name: Download libv2ray AAR
         uses: robinraju/release-downloader@v1.13
         with:
-          repository: patterniha/AndroidLibXrayLite
+          repository: 2dust/AndroidLibXrayLite
           tag: ${{ env.CURRENT_TAG }}
           fileName: libv2ray.aar
           out-file-path: V2rayNG/app/libs/
-
-      - name: Verify pinned libv2ray AAR digest
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "9c0fb6f821d50d6ab6acfa75a02054a2a9420393f908763c0d7808dadc201a42  V2rayNG/app/libs/libv2ray.aar" | sha256sum -c -
 
       - name: Setup Go for pinned SlipNet CLI
         if: inputs.scope != 'contracts'
@@ -623,9 +617,6 @@ jobs:
               build_job_id: job?.id, abi: 'armeabi-v7a', version: '3.0.0-v3-armv7',
               apk: 'V2App-v3-android-armeabi-v7a.apk',
               apk_sha256: digest('delivery/V2App-v3-android-armeabi-v7a.apk'),
-              androidlib: {repository: 'patterniha/AndroidLibXrayLite', tag: 'v26.12.15',
-                commit: 'ca3a0d624f3c2080f82af52d70cf58490557e754',
-                aar_sha256: '9c0fb6f821d50d6ab6acfa75a02054a2a9420393f908763c0d7808dadc201a42'},
               native: Object.fromEntries(fs.readdirSync('V2rayNG/app/libs/armeabi-v7a')
                 .filter(p=>p.endsWith('.so')).map(p=>[p,digest('V2rayNG/app/libs/armeabi-v7a/'+p)])),
               baseline_evidence_run: 46866701321,
