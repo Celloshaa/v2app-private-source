@@ -9,6 +9,7 @@ import com.v2ray.ang.fmt.SlipNetFmt
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import java.io.File
+import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.ArrayDeque
@@ -234,16 +235,30 @@ object SlipNetRuntimeManager {
 
         val output = StringBuilder()
         val reader = Thread {
-            scanner.inputStream.bufferedReader().useLines { lines ->
-                lines.forEach { line ->
-                    val safe = sanitize(line)
+            try {
+                scanner.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        val safe = sanitize(line)
+                        synchronized(output) {
+                            if (output.length < 65_536) {
+                                val remaining = 65_536 - output.length
+                                output.append(safe.take(remaining)).append('\n')
+                            }
+                        }
+                        onOutput?.invoke(safe)
+                    }
+                }
+            } catch (e: IOException) {
+                // cancelScan() intentionally destroys the child process, which closes stdout.
+                // A closed stream is normal cancellation lifecycle, not an app crash.
+                if (!scannerCancelled && isAlive(scanner)) {
+                    val safe = "SlipNet scanner output closed unexpectedly (" + e.javaClass.simpleName + ")."
                     synchronized(output) {
                         if (output.length < 65_536) {
                             val remaining = 65_536 - output.length
                             output.append(safe.take(remaining)).append('\n')
                         }
                     }
-                    onOutput?.invoke(safe)
                 }
             }
         }.apply {
