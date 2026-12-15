@@ -122,10 +122,8 @@ object RootProxyManager {
         val pidFile = File(runDir, "tun2socks.pid").absolutePath
         val logFile = File(runDir, "tun2socks.log").absolutePath
         val cfgFile = File(runDir, "tun2socks.yml")
-        val oomGuardPid = File(runDir, "oomguard.pid").absolutePath
         val ipv6 = ipv6Override ?: MmkvManager.decodeSettingsBool(AppConfig.PREF_IPV6_ENABLED)
         val lanShare = forceLanShare || MmkvManager.decodeSettingsBool(AppConfig.PREF_ROOT_LAN_SHARING)
-        val corePid = Process.myPid()
 
         val config = buildHevConfig(socksUsername, socksPassword, port, ipv6)
         if (!writeHevConfig(cfgFile, config)) {
@@ -146,11 +144,10 @@ object RootProxyManager {
         return buildString {
             appendLine("set -e")
             appendLine("BIN='${bin.absolutePath}'")
-            // Protect the core (this app process) from the Android low-memory killer.
-            // system_server keeps recomputing oom_score_adj for app processes, so a single
-            // write would be reverted — re-pin it from a small root loop instead.
-            appendLine("nohup sh -c 'while true; do echo ${AppConfig.ROOT_OOM_SCORE} > /proc/$corePid/oom_score_adj 2>/dev/null; sleep 5; done' >/dev/null 2>&1 &")
-            appendLine("echo \$! > '$oomGuardPid'")
+            // CoreRootService is already a foreground service, so Android ActivityManager owns
+            // the app process importance. Avoid a permanent root helper that wakes every five
+            // seconds just to fight oom_score_adj; HEV still receives its one-time priority below.
+
             // tun device node
             appendLine("if [ ! -e /dev/net/tun ]; then mkdir -p /dev/net; mknod /dev/net/tun c 10 200; chmod 666 /dev/net/tun; fi")
             // The HEV config is written separately by the app process. Never place credentials
