@@ -384,7 +384,7 @@ jobs:
           key: slipnet-android-linux-94b255f3-arm64-v2
 
       - name: Setup Java
-        uses: actions/setup-java@v6.1.0
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
