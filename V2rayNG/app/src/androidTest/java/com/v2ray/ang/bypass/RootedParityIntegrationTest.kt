@@ -8,6 +8,7 @@ import com.v2ray.ang.helper.MessageHelper
 import com.v2ray.ang.util.Utils
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import android.content.Context
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -276,6 +277,23 @@ class RootedParityIntegrationTest {
             assertFalse(SlipNetRuntimeManager.isBridgeReady())
             val scanned = SlipNetRuntimeManager.scanResolver(context, profile, "127.0.0.1", timeoutMs = 1000)
             assertFalse(scanned.output.contains(raw))
+
+            // No --ip/--ips override: the pinned CLI must enter its own embedded resolver-list path.
+            // Cancel as soon as that path is observed so CI proves the native behavior without doing a broad scan.
+            val builtInListSeen = AtomicBoolean(false)
+            val defaultScan = SlipNetRuntimeManager.scan(
+                context = context,
+                profile = profile,
+                options = SlipNetRuntimeManager.ScanOptions(timeoutMs = 100, concurrency = 1),
+                onOutput = { line ->
+                    if (line.contains("built-in resolver list", ignoreCase = true)) {
+                        builtInListSeen.set(true)
+                        SlipNetRuntimeManager.cancelScan()
+                    }
+                },
+            )
+            assertTrue("Pinned SlipNet CLI must use its embedded default resolver list", builtInListSeen.get())
+            assertFalse(defaultScan.output.contains(raw))
         } finally {
             LauncherManager.stopService(context)
             await("SlipNet root cleanup") { !root("ip link show ${AppConfig.ROOT_TUN_NAME}").success }
