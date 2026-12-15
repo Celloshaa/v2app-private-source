@@ -1,6 +1,6 @@
 # Android Source Provenance
 
-Updated: 2026-12-01
+Updated: 2026-12-15
 
 ## Host baseline
 
@@ -13,8 +13,13 @@ The previous Android implementation source/patch was not recoverable from the ac
 
 ## Pinned native dependencies
 
-- AndroidLibXrayLite commit: 76a6e2172210613fcb4aa32b6de55bcd9452ce43
-- hev-socks5-tunnel commit: 107a5083cb33d729a476c8282745dfc2f12e48e2
+- AndroidLibXrayLite repository: patterniha/AndroidLibXrayLite
+- AndroidLibXrayLite tag: v26.12.15
+- AndroidLibXrayLite commit: ca3a0d624f3c2080f82af52d70cf58490557e754
+- libv2ray.aar SHA-256: 9c0fb6f821d50d6ab6acfa75a02054a2a9420393f908763c0d7808dadc201a42
+- Embedded Xray fork: patterniha/Xray-core v26.12.15 (be084ade21cd469ae036342107325a631ba23996)
+- hev-socks5-tunnel release: 2.21.0
+- hev-socks5-tunnel commit: 74a76b9eca60f34b72f333f8664d353a0c9adf20
 - SlipNet repository: anonvector/SlipNet
 - SlipNet CLI implementation/build baseline: 94b255f3bb376f4008988e582846d81f160d4ada
 - SlipNet release family: v2.5.5

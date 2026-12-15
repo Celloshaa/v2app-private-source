@@ -355,7 +355,12 @@ object CoreConfigManager {
             outbound.tag = chainTags[index]
         }
         for (i in 0 until chainOutbounds.size - 1) {
-            chainOutbounds[i].ensureSockopt().dialerProxy = chainOutbounds[i + 1].tag
+            chainOutbounds[i].ensureSockopt().apply {
+                dialerProxy = chainOutbounds[i + 1].tag
+                // This hop dials the next local/core outbound, not its original remote server.
+                // Decoy222 belongs only on the actual network dial at the end of the chain.
+                dialMode = null
+            }
         }
 
         if (prepend) {

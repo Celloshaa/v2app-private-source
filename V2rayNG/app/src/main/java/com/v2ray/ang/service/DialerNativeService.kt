@@ -9,7 +9,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.Call
 import okhttp3.OkHttpClient
@@ -58,7 +57,7 @@ class DialerNativeService : IDialerService {
 
         private const val CONTROL_SOCKET_IDLE = 0
         private const val CONTROL_SOCKET_OPENING = 1
-        private const val CONTROL_LOOP_DELAY_MS = 1000L
+        private const val CONTROL_RETRY_DELAY_MS = 1000L
         private const val UNARY_BODY_WAIT_TIMEOUT_MS = 15_000L
         private val TOKEN_REGEX = Regex("""/websocket\?token=([^"'\s]+)""")
         private val METHODS_WITHOUT_BODY = setOf("GET", "HEAD")
@@ -114,7 +113,7 @@ class DialerNativeService : IDialerService {
 
     @Volatile
     private var controlUrl: String? = null
-    private var loopJob: Job? = null
+    private var controlRetryJob: Job? = null
     private var client: OkHttpClient? = null
 
     @Suppress("UNUSED_PARAMETER")
@@ -134,7 +133,7 @@ class DialerNativeService : IDialerService {
 
         client = nativeClient
         running.set(true)
-        loopJob = scope.launch {
+        scope.launch {
             val resolvedControlUrl = resolveControlWsUrl(dialerAddr, nativeClient)
             if (resolvedControlUrl == null) {
                 debug(
@@ -146,17 +145,13 @@ class DialerNativeService : IDialerService {
             controlUrl = resolvedControlUrl
             debug("BrowserDialer: started dialerAddr=$dialerAddr controlUrl=$resolvedControlUrl idleGate=${controlSocketState.get()}")
             maintainControlSocketPool()
-            while (isActive && running.get()) {
-                maintainControlSocketPool()
-                delay(CONTROL_LOOP_DELAY_MS)
-            }
         }
     }
 
     override fun stop() {
         running.set(false)
-        loopJob?.cancel()
-        loopJob = null
+        controlRetryJob?.cancel()
+        controlRetryJob = null
         serviceJob.cancel()
 
         debug("BrowserDialer: stopping ${poolState()} controlUrl=$controlUrl")
@@ -180,7 +175,21 @@ class DialerNativeService : IDialerService {
 
     private fun maintainControlSocketPool() {
         debug("BrowserDialer: maintaining single idle control socket ${poolState()}")
-        openControlSocket()
+        val opened = openControlSocket()
+        if (!opened && running.get() && controlSocketState.get() == CONTROL_SOCKET_IDLE) {
+            scheduleControlSocketRetry()
+        }
+    }
+
+    private fun scheduleControlSocketRetry() {
+        if (controlRetryJob?.isActive == true || !running.get()) return
+        controlRetryJob = scope.launch {
+            delay(CONTROL_RETRY_DELAY_MS)
+            controlRetryJob = null
+            if (running.get() && controlSocketState.get() == CONTROL_SOCKET_IDLE) {
+                maintainControlSocketPool()
+            }
+        }
     }
 
     private fun openControlSocket(): Boolean {

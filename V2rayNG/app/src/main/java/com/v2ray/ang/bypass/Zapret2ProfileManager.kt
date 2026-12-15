@@ -37,6 +37,7 @@ object Zapret2ProfileManager {
     const val TLS_FAKE_R6_ID = "builtin:zapret2:tls-fake-r6:v1"
     const val TLS_FAKE_MD_ID = "builtin:zapret2:tls-fake-md:v1"
     const val TLS_MULTISPLIT_ID = "builtin:zapret2:tls-multisplit:v1"
+    const val TLS_MULTIDISORDER_LOW_POWER_ID = "builtin:zapret2:tls-multidisorder-low-power:v3"
 
     private val tokenRegex = Regex("^[A-Za-z0-9_.-]+$")
     private val positionsRegex = Regex("^[A-Za-z0-9,+\\-]+$")
@@ -55,8 +56,18 @@ object Zapret2ProfileManager {
             luaDesync = listOf("multisplit:pos=1,midsld"),
         ),
         Zapret2ProfileDefinition(
+            id = TLS_MULTIDISORDER_LOW_POWER_ID,
+            name = "Zapret2 · multidisorder 2,midsld · low power",
+            payload = "tls_client_hello",
+            l7 = "tls",
+            positions = "2,midsld",
+            repeats = 1,
+            ipId = "rnd",
+            luaDesync = listOf("multidisorder:pos=2,midsld:ip_id=rnd"),
+        ),
+        Zapret2ProfileDefinition(
             id = TLS_GENERIC_ID,
-            name = "Zapret2 · tcpseg r260 (generic)",
+            name = "Zapret2 · legacy tcpseg r260 (generic)",
             payload = "tls_client_hello",
             l7 = "tls",
             positions = "0,midsld",
@@ -65,7 +76,7 @@ object Zapret2ProfileManager {
         ),
         Zapret2ProfileDefinition(
             id = TLS_WS_ID,
-            name = "Zapret2 · tcpseg pos 0,1 r260",
+            name = "Zapret2 · legacy tcpseg pos 0,1 r260",
             payload = "tls_client_hello",
             l7 = "tls",
             positions = "0,1",

@@ -1,6 +1,7 @@
 package com.v2ray.ang.bypass
 
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.core.CoreOutboundBuilder
 import com.v2ray.ang.handler.SessionTrafficUsage
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
@@ -65,6 +66,40 @@ class ConnectionParityContractTest {
 
         val valid = base.copy(luaDesync = listOf("tcpseg:pos=0,midsld:ip_id=rnd:repeats=260"))
         assertTrue(Zapret2ProfileManager.validate(valid).success)
+    }
+
+    @Test
+    fun decoyDialModeStaysSeparateFromRealTlsIdentity() {
+        val profile = ProfileItem.create(EConfigType.VLESS).apply {
+            server = "188.114.99.0"
+            serverPort = "8443"
+            network = "ws"
+            security = "tls"
+            sni = "xray-cdn.7a8.ir"
+            host = "xray-cdn.7a8.ir"
+            dialMode = "Decoy222.auto.chatgpt.com"
+        }
+        val outbound = requireNotNull(CoreOutboundBuilder.createInitOutbound(EConfigType.VLESS))
+        outbound.streamSettings?.network = "ws"
+
+        CoreOutboundBuilder.applyProfileDialMode(outbound, profile)
+
+        assertEquals("Decoy222.auto.chatgpt.com", outbound.streamSettings?.sockopt?.dialMode)
+        assertEquals("xray-cdn.7a8.ir", profile.sni)
+        assertEquals("xray-cdn.7a8.ir", profile.host)
+        assertEquals("188.114.99.0", profile.server)
+    }
+
+    @Test
+    fun decoyDialModeSkipsUdpOnlyProfiles() {
+        val profile = ProfileItem.create(EConfigType.HYSTERIA2).apply {
+            dialMode = "Decoy222.auto.chatgpt.com"
+        }
+        val outbound = requireNotNull(CoreOutboundBuilder.createInitOutbound(EConfigType.HYSTERIA2))
+
+        CoreOutboundBuilder.applyProfileDialMode(outbound, profile)
+
+        assertEquals(null, outbound.streamSettings?.sockopt?.dialMode)
     }
 
     @Test
@@ -164,6 +199,43 @@ class ConnectionParityContractTest {
         assertEquals(
             listOf("--payload=tls_client_hello", "--lua-desync=multisplit:pos=1,midsld"),
             Zapret2ProfileManager.buildStrategyArguments(profile),
+        )
+    }
+
+    @Test
+    fun freshRootCapableTlsDefaultsToLowPowerZapretProfiles() {
+        val profile = ProfileItem.create(EConfigType.VLESS).apply {
+            server = "example.com"
+            serverPort = "443"
+            network = "ws"
+            security = "tls"
+        }
+
+        assertEquals(
+            Zapret2ProfileManager.TLS_MULTISPLIT_ID,
+            ConnectionStrategyManager.defaultZapretStrategyId(
+                profile = profile,
+                hasPreference = false,
+                rootAvailable = true,
+            ),
+        )
+
+        val multidisorder = requireNotNull(
+            Zapret2ProfileManager.find(Zapret2ProfileManager.TLS_MULTIDISORDER_LOW_POWER_ID),
+        )
+        assertEquals(1, multidisorder.repeats)
+        assertTrue(Zapret2ProfileManager.validate(multidisorder).success)
+        assertEquals(
+            listOf(
+                "--payload=tls_client_hello",
+                "--lua-desync=multidisorder:pos=2,midsld:ip_id=rnd",
+            ),
+            Zapret2ProfileManager.buildStrategyArguments(multidisorder),
+        )
+
+        assertEquals(
+            260,
+            requireNotNull(Zapret2ProfileManager.find(Zapret2ProfileManager.TLS_GENERIC_ID)).repeats,
         )
     }
 

@@ -14,8 +14,8 @@ android {
         applicationId = "com.v2ray.ang"
         minSdk = 24
         targetSdk = 37
-        versionCode = 756
-        versionName = "2.3.15-v2-armv7"
+        versionCode = 757
+        versionName = "3.0.0-v3-armv7"
 
         val abiFilterList = (properties["ABI_FILTERS"] as? String)?.split(';')
         splits {

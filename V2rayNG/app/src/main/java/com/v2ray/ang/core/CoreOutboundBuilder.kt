@@ -37,6 +37,7 @@ object CoreOutboundBuilder {
         }
 
         outbound ?: return null
+        applyProfileDialMode(outbound, profileItem)
         val earlyData = PrivateDefaultRuntimePolicy.wsEarlyData(profileItem)
         if (earlyData > 0) {
             outbound.streamSettings?.wsSettings = outbound.streamSettings?.wsSettings?.let {
@@ -46,6 +47,25 @@ object CoreOutboundBuilder {
         val ret = updateOutboundWithGlobalSettings(outbound)
         if (!ret) return null
         return outbound
+    }
+
+    /**
+     * Applies a profile-owned Xray dial mode without changing the real server, TLS SNI, Host,
+     * authority or transport. Decoy222 therefore remains a first-dial hint to the core instead
+     * of accidentally becoming the certificate/routing hostname.
+     */
+    fun applyProfileDialMode(outbound: OutboundBean, profileItem: ProfileItem) {
+        val dialMode = profileItem.dialMode?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        val stream = outbound.streamSettings ?: return
+        val network = stream.network?.trim()?.lowercase().orEmpty()
+        if (profileItem.configType == EConfigType.WIREGUARD ||
+            profileItem.configType == EConfigType.HYSTERIA2 ||
+            network == NetworkType.KCP.type ||
+            network == NetworkType.HYSTERIA.type
+        ) {
+            return
+        }
+        outbound.ensureSockopt().dialMode = dialMode
     }
 
     /** Applies global outbound options (mux, protocol-specific tweaks, etc.). */

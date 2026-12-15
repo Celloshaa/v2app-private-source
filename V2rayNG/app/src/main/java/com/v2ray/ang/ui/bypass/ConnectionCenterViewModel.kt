@@ -23,11 +23,9 @@ import com.v2ray.ang.util.Utils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -122,15 +120,15 @@ class ConnectionConditionController(application: Application, private val scope:
 
     init {
         ContextCompat.registerReceiver(context, receiver, IntentFilter(AppConfig.BROADCAST_ACTION_ACTIVITY), Utils.receiverFlags())
-        scope.launch {
-            while (isActive) {
-                if (visible) reload()
-                delay(1_000)
-            }
-        }
     }
 
-    fun setVisible(value: Boolean) { visible = value }
+    fun setVisible(value: Boolean) {
+        val becameVisible = value && !visible
+        visible = value
+        if (becameVisible) {
+            scope.launch { reload() }
+        }
+    }
 
     private suspend fun reload() {
         val loaded = withContext(Dispatchers.IO) {

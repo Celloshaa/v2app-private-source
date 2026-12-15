@@ -1,6 +1,7 @@
 package com.v2ray.ang.root
 
 import android.content.Context
+import android.os.FileObserver
 import android.util.AtomicFile
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.bypass.Zapret2ProfileDefinition
@@ -15,7 +16,6 @@ import java.net.Inet6Address
 import java.net.InetAddress
 import java.util.Properties
 import java.util.concurrent.atomic.AtomicLong
-import kotlin.concurrent.thread
 
 /**
  * Owns the Android Zapret2 nfqws2 process and its dedicated NFQUEUE rules.
@@ -53,6 +53,8 @@ object Zapret2RuntimeManager {
     private var activeState: ActiveState? = null
     private var unexpectedExit: (() -> Unit)? = null
     private val monitorGeneration = AtomicLong(0)
+    @Volatile
+    private var exitObserver: FileObserver? = null
 
     @Synchronized
     fun start(
@@ -219,6 +221,7 @@ object Zapret2RuntimeManager {
         }
 
         monitorGeneration.incrementAndGet()
+        stopExitMonitor()
         unexpectedExit = null
         activeState = null
 
@@ -427,33 +430,54 @@ object Zapret2RuntimeManager {
     }
 
     private fun startExitMonitor(context: Context, generation: Long, rootExitFile: String, state: ActiveState) {
+        stopExitMonitor()
         val marker = File(rootExitFile)
-        thread(name = "V2App-Zapret2-Watch", isDaemon = true) {
-            while (monitorGeneration.get() == generation) {
-                if (marker.isFile) {
-                    val callback = synchronized(this) {
-                        if (monitorGeneration.get() != generation || activeState !== state) null
-                        else {
-                            activeState = null
-                            val cb = unexpectedExit
-                            unexpectedExit = null
-                            cb
-                        }
-                    }
-                    if (callback != null) {
-                        LogUtil.e(AppConfig.TAG, "Zapret2 process exited unexpectedly strategy=${state.strategyId}")
-                        callback.invoke()
-                    }
-                    return@thread
+        val parent = marker.parentFile ?: return
+        parent.mkdirs()
+
+        fun notifyIfExited() {
+            if (!marker.isFile) return
+            val callback = synchronized(this) {
+                if (monitorGeneration.get() != generation || activeState !== state) null
+                else {
+                    activeState = null
+                    val cb = unexpectedExit
+                    unexpectedExit = null
+                    cb
                 }
-                try {
-                    Thread.sleep(500)
-                } catch (_: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                    return@thread
+            }
+            if (callback != null) {
+                stopExitMonitor()
+                LogUtil.e(AppConfig.TAG, "Zapret2 process exited unexpectedly strategy=${state.strategyId}")
+                callback.invoke()
+            }
+        }
+
+        if (marker.isFile) {
+            notifyIfExited()
+            return
+        }
+
+        val observer = object : FileObserver(
+            parent.absolutePath,
+            FileObserver.CREATE or FileObserver.MOVED_TO or FileObserver.CLOSE_WRITE,
+        ) {
+            override fun onEvent(event: Int, path: String?) {
+                if (path == marker.name && monitorGeneration.get() == generation) {
+                    notifyIfExited()
                 }
             }
         }
+        exitObserver = observer
+        observer.startWatching()
+
+        // Close the registration race if the root watcher wrote the marker just before inotify armed.
+        notifyIfExited()
+    }
+
+    private fun stopExitMonitor() {
+        exitObserver?.stopWatching()
+        exitObserver = null
     }
 
     private fun stateFile(context: Context) =

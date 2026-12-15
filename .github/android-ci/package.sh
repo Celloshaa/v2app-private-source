@@ -3,10 +3,10 @@ set -euo pipefail
 APK="$(find V2rayNG/app/build/outputs/apk/fdroid/release -name '*armeabi-v7a*.apk' -print -quit)"
 test -n "$APK"
 mkdir -p delivery
-cp "$APK" delivery/V2App-v2-android-armeabi-v7a.apk
+cp "$APK" delivery/V2App-v3-android-armeabi-v7a.apk
 python3 - <<'PY'
 import zipfile
-p='delivery/V2App-v2-android-armeabi-v7a.apk'
+p='delivery/V2App-v3-android-armeabi-v7a.apk'
 with zipfile.ZipFile(p) as z:
     names=set(z.namelist())
     expected={'libslipnet_exec.so','libzapret2_nfqws.so','libhevsockstun.so','libhev-socks5-tunnel.so','libgojni.so'}
@@ -19,5 +19,5 @@ with zipfile.ZipFile(p) as z:
         assert data[:5] == b'\x7fELF\x01', name
         assert int.from_bytes(data[18:20],'little') == 40, name
 PY
-"$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs delivery/V2App-v2-android-armeabi-v7a.apk > delivery/signature.txt
-sha256sum delivery/V2App-v2-android-armeabi-v7a.apk | tee delivery/SHA256SUMS
+"$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs delivery/V2App-v3-android-armeabi-v7a.apk > delivery/signature.txt
+sha256sum delivery/V2App-v3-android-armeabi-v7a.apk | tee delivery/SHA256SUMS
