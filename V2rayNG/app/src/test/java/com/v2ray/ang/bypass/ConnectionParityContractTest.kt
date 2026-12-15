@@ -199,6 +199,12 @@ class ConnectionParityContractTest {
         assertTrue(script.contains("'--uid=0'"), "Android nfqws otherwise defaults to nobody and rawsend fails")
         assertFalse(script.contains("--uid=1"))
         assertTrue(script.contains("--qnum=300"))
+        assertTrue(script.contains("nfqws-watch.sh"))
+        assertTrue(script.contains("wait \"\$CHILD\""), "Exit monitoring must block on the owned nfqws child")
+        assertFalse(
+            script.contains("while kill -0 \"\$PID\" 2>/dev/null; do sleep 1; done"),
+            "Active Zapret must not wake a root polling shell every second",
+        )
     }
 
     @Test
