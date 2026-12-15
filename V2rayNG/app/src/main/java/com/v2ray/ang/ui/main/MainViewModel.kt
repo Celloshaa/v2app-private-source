@@ -302,8 +302,7 @@ class MainViewModel(
                 testAllRealPing(onlyTcp = true)
             }
             MainAction.TestRealAllServers -> {
-                conditionController?.dispatch(ConnectionCenterAction.Cancel)
-                testAllRealPing()
+                conditions().dispatch(ConnectionCenterAction.TestNodes(currentServers().map { it.guid }.toSet()))
             }
             is MainAction.SetConditionsVisible -> { if (action.visible) conditions().setVisible(true) else conditionController?.setVisible(false) }
             is MainAction.Condition -> conditions().dispatch(action.action)

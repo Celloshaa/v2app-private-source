@@ -179,28 +179,27 @@ class RootedParityIntegrationTest {
                 assertEquals(before, ConnectionRouteState.currentRoute())
                 assertTrue(root("iptables -t mangle -S V2APP_CI_EXTERNAL").success)
 
-                // Stop wins while a candidate is waiting for egress; no stale rollback.
+                // Live route acceptance is listener/resource based and must not depend on the delay-test URL.
                 val slow = "ci-inflight"
                 MmkvManager.encodeServerConfig(slow, ProfileItem.create(EConfigType.CUSTOM))
                 MmkvManager.encodeServerRaw(slow, requireNotNull(MmkvManager.decodeServerRaw(good)))
                 http.holdResponses()
                 MmkvManager.setSelectServer(slow)
                 LauncherManager.restartService(context)
-                assertTrue("candidate reached owned HTTP response barrier", http.blocked.await(10, TimeUnit.SECONDS))
+                assertFalse("live route acceptance must not probe the delay-test URL", http.blocked.await(2, TimeUnit.SECONDS))
+                await("candidate accepted without HTTP probe") { ConnectionRouteState.currentRoute()?.nodeId == slow }
                 assertTrue(
-                    "root TUN must exist before final egress acceptance can complete",
+                    "root TUN must exist for the accepted candidate",
                     root("ip link show ${AppConfig.ROOT_TUN_NAME}").success,
                 )
                 assertTrue(
-                    "owned root rules must exist before final egress acceptance can complete",
+                    "owned root rules must exist for the accepted candidate",
                     root("iptables -t mangle -S ${AppConfig.ROOT_IPTABLES_CHAIN}").success,
                 )
-                await("candidate in flight") { ConnectionRouteState.currentRoute() == null }
                 LauncherManager.stopService(context)
-                await("cancelled route TUN cleanup") { !root("ip link show ${AppConfig.ROOT_TUN_NAME}").success }
+                await("stopped route TUN cleanup") { !root("ip link show ${AppConfig.ROOT_TUN_NAME}").success }
                 http.releaseResponses()
-                await("cancelled candidate relinquished ownership", 45_000) { journal().contains("superseded") }
-                assertNull(ConnectionRouteState.currentRoute())
+                await("stopped route cleared") { ConnectionRouteState.currentRoute() == null }
                 assertTrue(root("iptables -t mangle -S V2APP_CI_EXTERNAL").success)
                 assertFalse(File(context.filesDir, "v2app-accepted-route.json").exists())
             } finally {
