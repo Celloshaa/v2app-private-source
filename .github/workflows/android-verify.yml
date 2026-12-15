@@ -334,7 +334,7 @@ jobs:
 
       - name: Setup Go for pinned SlipNet CLI
         if: inputs.scope != 'contracts'
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
           go-version-file: SlipNet/cli/go.mod
           cache-dependency-path: SlipNet/cli/go.sum
