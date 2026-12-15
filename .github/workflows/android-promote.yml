@@ -31,7 +31,7 @@ jobs:
               throw new Error('Delivery commit must preserve the exact verified application source');
 
       - name: Retrieve exact retained bytes without rebuilding
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v8
         with:
           artifact-ids: '16006825033'
           merge-multiple: true
