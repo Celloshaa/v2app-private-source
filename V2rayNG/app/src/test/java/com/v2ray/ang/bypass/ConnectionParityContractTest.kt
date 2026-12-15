@@ -2,6 +2,7 @@ package com.v2ray.ang.bypass
 
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.core.CoreOutboundBuilder
+import com.v2ray.ang.handler.NotificationManager
 import com.v2ray.ang.handler.SessionTrafficUsage
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
@@ -31,6 +32,15 @@ class ConnectionParityContractTest {
         val nextSession = SessionTrafficUsage()
         assertEquals(0L, nextSession.uplink)
         assertEquals(0L, nextSession.downlink)
+    }
+
+    @Test
+    fun speedNotificationBacksOffOnlyWhileIdle() {
+        assertEquals(3_000L, NotificationManager.nextQueryIntervalMs(0))
+        assertEquals(15_000L, NotificationManager.nextQueryIntervalMs(1))
+        assertEquals(15_000L, NotificationManager.nextQueryIntervalMs(2))
+        assertEquals(30_000L, NotificationManager.nextQueryIntervalMs(3))
+        assertEquals(30_000L, NotificationManager.nextQueryIntervalMs(99))
     }
 
     @Test

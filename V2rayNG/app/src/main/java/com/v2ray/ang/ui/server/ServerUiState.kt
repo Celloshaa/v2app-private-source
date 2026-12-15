@@ -63,7 +63,24 @@ class ServerUiState(
     echConfigList: String = "",
     verifyPeerCertByName: String = "",
     pinnedCA256: String = "",
-    isFetchingCert: Boolean = false
+    isFetchingCert: Boolean = false,
+    slipNetDns: String = "",
+    slipNetDirect: Boolean = false,
+    slipNetHost: String = "",
+    slipNetPort: String = "",
+    slipNetUtls: String = "",
+    slipNetMaxQuerySize: String = "",
+    slipNetMaxQnameLen: String = "",
+    slipNetResolverMode: String = "",
+    slipNetSpreadCount: String = "",
+    slipNetVayRecordType: String = "",
+    slipNetVayRps: String = "",
+    slipNetVayDnsttCompat: Boolean = false,
+    slipNetVayIdleTimeout: String = "",
+    slipNetVayKeepalive: String = "",
+    slipNetVayUdpTimeout: String = "",
+    slipNetVayMaxLabels: String = "",
+    slipNetVayClientIdSize: String = ""
 ) {
     var configType by mutableStateOf(configType)
     var remarks by mutableStateOf(remarks)
@@ -113,6 +130,23 @@ class ServerUiState(
     var verifyPeerCertByName by mutableStateOf(verifyPeerCertByName)
     var pinnedCA256 by mutableStateOf(pinnedCA256)
     var isFetchingCert by mutableStateOf(isFetchingCert)
+    var slipNetDns by mutableStateOf(slipNetDns)
+    var slipNetDirect by mutableStateOf(slipNetDirect)
+    var slipNetHost by mutableStateOf(slipNetHost)
+    var slipNetPort by mutableStateOf(slipNetPort)
+    var slipNetUtls by mutableStateOf(slipNetUtls)
+    var slipNetMaxQuerySize by mutableStateOf(slipNetMaxQuerySize)
+    var slipNetMaxQnameLen by mutableStateOf(slipNetMaxQnameLen)
+    var slipNetResolverMode by mutableStateOf(slipNetResolverMode)
+    var slipNetSpreadCount by mutableStateOf(slipNetSpreadCount)
+    var slipNetVayRecordType by mutableStateOf(slipNetVayRecordType)
+    var slipNetVayRps by mutableStateOf(slipNetVayRps)
+    var slipNetVayDnsttCompat by mutableStateOf(slipNetVayDnsttCompat)
+    var slipNetVayIdleTimeout by mutableStateOf(slipNetVayIdleTimeout)
+    var slipNetVayKeepalive by mutableStateOf(slipNetVayKeepalive)
+    var slipNetVayUdpTimeout by mutableStateOf(slipNetVayUdpTimeout)
+    var slipNetVayMaxLabels by mutableStateOf(slipNetVayMaxLabels)
+    var slipNetVayClientIdSize by mutableStateOf(slipNetVayClientIdSize)
 
     var isRemarksError by mutableStateOf(false)
     var isAddressError by mutableStateOf(false)
@@ -126,6 +160,7 @@ class ServerUiState(
         val isSocksOrHttp = configType == EConfigType.SOCKS || configType == EConfigType.HTTP
         val isWireguard = configType == EConfigType.WIREGUARD
         val isHysteria2 = configType == EConfigType.HYSTERIA2
+        val isSlipNet = configType == EConfigType.SLIPNET
 
         return initialConfig.copy(
             configType = configType,
@@ -184,7 +219,24 @@ class ServerUiState(
             mldsa65Verify = mldsa65Verify,
             echConfigList = echConfigList,
             verifyPeerCertByName = verifyPeerCertByName,
-            pinnedCA256 = pinnedCA256
+            pinnedCA256 = pinnedCA256,
+            slipNetDns = if (isSlipNet) slipNetDns.nullIfBlank() else null,
+            slipNetDirect = if (isSlipNet && slipNetDirect) true else null,
+            slipNetHost = if (isSlipNet) slipNetHost.nullIfBlank() else null,
+            slipNetPort = if (isSlipNet) slipNetPort.toIntOrNull() else null,
+            slipNetUtls = if (isSlipNet) slipNetUtls.nullIfBlank() else null,
+            slipNetMaxQuerySize = if (isSlipNet) slipNetMaxQuerySize.toIntOrNull() else null,
+            slipNetMaxQnameLen = if (isSlipNet) slipNetMaxQnameLen.toIntOrNull() else null,
+            slipNetResolverMode = if (isSlipNet) slipNetResolverMode.nullIfBlank() else null,
+            slipNetSpreadCount = if (isSlipNet) slipNetSpreadCount.toIntOrNull() else null,
+            slipNetVayRecordType = if (isSlipNet) slipNetVayRecordType.nullIfBlank() else null,
+            slipNetVayRps = if (isSlipNet) slipNetVayRps.toIntOrNull() else null,
+            slipNetVayDnsttCompat = if (isSlipNet && slipNetVayDnsttCompat) true else null,
+            slipNetVayIdleTimeout = if (isSlipNet) slipNetVayIdleTimeout.toIntOrNull() else null,
+            slipNetVayKeepalive = if (isSlipNet) slipNetVayKeepalive.toIntOrNull() else null,
+            slipNetVayUdpTimeout = if (isSlipNet) slipNetVayUdpTimeout.toIntOrNull() else null,
+            slipNetVayMaxLabels = if (isSlipNet) slipNetVayMaxLabels.toIntOrNull() else null,
+            slipNetVayClientIdSize = if (isSlipNet) slipNetVayClientIdSize.toIntOrNull() else null
         )
     }
 
@@ -239,7 +291,24 @@ class ServerUiState(
                 mldsa65Verify = initialConfig.mldsa65Verify ?: "",
                 echConfigList = initialConfig.echConfigList ?: "",
                 verifyPeerCertByName = initialConfig.verifyPeerCertByName ?: "",
-                pinnedCA256 = initialConfig.pinnedCA256 ?: ""
+                pinnedCA256 = initialConfig.pinnedCA256 ?: "",
+                slipNetDns = initialConfig.slipNetDns ?: "",
+                slipNetDirect = initialConfig.slipNetDirect == true,
+                slipNetHost = initialConfig.slipNetHost ?: "",
+                slipNetPort = initialConfig.slipNetPort?.toString() ?: "",
+                slipNetUtls = initialConfig.slipNetUtls ?: "",
+                slipNetMaxQuerySize = initialConfig.slipNetMaxQuerySize?.toString() ?: "",
+                slipNetMaxQnameLen = initialConfig.slipNetMaxQnameLen?.toString() ?: "",
+                slipNetResolverMode = initialConfig.slipNetResolverMode ?: "",
+                slipNetSpreadCount = initialConfig.slipNetSpreadCount?.toString() ?: "",
+                slipNetVayRecordType = initialConfig.slipNetVayRecordType ?: "",
+                slipNetVayRps = initialConfig.slipNetVayRps?.toString() ?: "",
+                slipNetVayDnsttCompat = initialConfig.slipNetVayDnsttCompat == true,
+                slipNetVayIdleTimeout = initialConfig.slipNetVayIdleTimeout?.toString() ?: "",
+                slipNetVayKeepalive = initialConfig.slipNetVayKeepalive?.toString() ?: "",
+                slipNetVayUdpTimeout = initialConfig.slipNetVayUdpTimeout?.toString() ?: "",
+                slipNetVayMaxLabels = initialConfig.slipNetVayMaxLabels?.toString() ?: "",
+                slipNetVayClientIdSize = initialConfig.slipNetVayClientIdSize?.toString() ?: ""
             )
 
         fun from(

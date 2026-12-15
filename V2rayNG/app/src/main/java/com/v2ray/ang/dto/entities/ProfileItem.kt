@@ -75,6 +75,25 @@ data class ProfileItem(
     var proxyChainProfiles: String? = null,
 
     var browserDialerMode: String? = null,
+
+    // SlipNet CLI projection. Null/blank means: leave the pinned CLI/profile default authoritative.
+    var slipNetDns: String? = null,
+    var slipNetDirect: Boolean? = null,
+    var slipNetHost: String? = null,
+    var slipNetPort: Int? = null,
+    var slipNetUtls: String? = null,
+    var slipNetMaxQuerySize: Int? = null,
+    var slipNetMaxQnameLen: Int? = null,
+    var slipNetResolverMode: String? = null,
+    var slipNetSpreadCount: Int? = null,
+    var slipNetVayRecordType: String? = null,
+    var slipNetVayRps: Int? = null,
+    var slipNetVayDnsttCompat: Boolean? = null,
+    var slipNetVayIdleTimeout: Int? = null,
+    var slipNetVayKeepalive: Int? = null,
+    var slipNetVayUdpTimeout: Int? = null,
+    var slipNetVayMaxLabels: Int? = null,
+    var slipNetVayClientIdSize: Int? = null,
 ) {
 
     companion object {
@@ -84,7 +103,9 @@ data class ProfileItem(
 
     fun getServerAddressAndPort(): String {
         if (configType == EConfigType.SLIPNET) {
-            return "${AppConfig.LOOPBACK}:${AppConfig.PORT_SLIPNET}"
+            val host = slipNetHost?.trim().takeUnless { it.isNullOrBlank() || it == "0.0.0.0" || it == "::" } ?: AppConfig.LOOPBACK
+            val port = slipNetPort?.takeIf { it in 1..65535 } ?: AppConfig.PORT_SLIPNET.toInt()
+            return "${Utils.getIpv6Address(host)}:$port"
         }
         if (server.isNullOrEmpty() && configType == EConfigType.CUSTOM) {
             return "${AppConfig.LOOPBACK}:${AppConfig.PORT_SOCKS}"

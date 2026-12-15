@@ -33,7 +33,10 @@ object NotificationManager {
     private const val NOTIFICATION_PENDING_INTENT_STOP_V2RAY = 1
     private const val NOTIFICATION_PENDING_INTENT_RESTART_V2RAY = 2
     private const val NOTIFICATION_ICON_THRESHOLD = 3000
-    private const val QUERY_INTERVAL_MS = 3000L
+    private const val ACTIVE_QUERY_INTERVAL_MS = 3_000L
+    private const val IDLE_QUERY_INTERVAL_MS = 15_000L
+    private const val DEEP_IDLE_QUERY_INTERVAL_MS = 30_000L
+    private const val DEEP_IDLE_ROUNDS = 3
 
     private var lastQueryTime = 0L
     private var mBuilder: NotificationCompat.Builder? = null
@@ -49,12 +52,14 @@ object NotificationManager {
         if (speedNotificationJob != null || CoreServiceManager.isRunning() == false) return
 
         var lastZeroSpeed = false
+        var idleRounds = 0
         val usage = SessionTrafficUsage()
 
         speedNotificationJob = CoroutineScope(Dispatchers.IO).launch {
             while (isActive) {
                 lastZeroSpeed = updateSpeedNotificationOnce(lastZeroSpeed, usage)
-                delay(QUERY_INTERVAL_MS)
+                idleRounds = if (lastZeroSpeed) (idleRounds + 1).coerceAtMost(DEEP_IDLE_ROUNDS) else 0
+                delay(nextQueryIntervalMs(idleRounds))
             }
         }
     }
@@ -234,7 +239,7 @@ object NotificationManager {
         val sinceLastQueryIn = (queryTime - lastQueryTime)
 
         // If the query interval is too short, skip this round to avoid excessive CPU usage
-        if (sinceLastQueryIn < QUERY_INTERVAL_MS) {
+        if (sinceLastQueryIn < ACTIVE_QUERY_INTERVAL_MS) {
             LogUtil.w(AppConfig.TAG, "Query interval too short: ${sinceLastQueryIn}ms, skipping")
             lastQueryTime = queryTime
             return lastZeroSpeed
@@ -296,6 +301,12 @@ object NotificationManager {
      * Gets the service instance.
      * @return The service instance.
      */
+    internal fun nextQueryIntervalMs(idleRounds: Int): Long = when {
+        idleRounds >= DEEP_IDLE_ROUNDS -> DEEP_IDLE_QUERY_INTERVAL_MS
+        idleRounds > 0 -> IDLE_QUERY_INTERVAL_MS
+        else -> ACTIVE_QUERY_INTERVAL_MS
+    }
+
     private fun getService(): Service? {
         return CoreServiceManager.serviceControl?.get()?.getService()
     }

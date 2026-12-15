@@ -86,8 +86,8 @@ object CoreConfigContextBuilder {
                 listOf(
                     ProfileItem.create(EConfigType.SOCKS).apply {
                         remarks = profile.remarks
-                        server = AppConfig.LOOPBACK
-                        serverPort = AppConfig.PORT_SLIPNET
+                        server = SlipNetRuntimeManager.bridgeHost(profile)
+                        serverPort = SlipNetRuntimeManager.bridgePort(profile).toString()
                     }
                 ),
                 CoreResolvedType.NORMAL,
