@@ -390,7 +390,7 @@ jobs:
           java-version: '21'
 
       - name: Preserve Gradle dependency and task caches even after failed acceptance
-        uses: gradle/actions/setup-gradle@v5
+        uses: gradle/actions/setup-gradle@v6
         with:
           cache-cleanup: never
 
