@@ -1,0 +1,109 @@
+{
+  "schema": "v2app.domain-provider/v1",
+  "cidrSource": {
+    "repository": "https://github.com/mansourjabin/cdn-ip-database",
+    "commit": "286121b33d0978dbf01bb0c52c06013091c6fa9f",
+    "path": "data/resolved_ips.json"
+  },
+  "domainSource": {
+    "repository": "https://github.com/v2fly/domain-list-community",
+    "commit": "ed62611d7bee44136a630e233c29e4cd07cf155c",
+    "pathTemplate": "data/{provider}"
+  },
+  "fingerprintSource": {
+    "repository": "https://github.com/projectdiscovery/cdncheck",
+    "commit": "3a06308b4c2bfda62d66b28ccdb6758a738d8457",
+    "path": "cmd/generate-index/provider.yaml"
+  },
+  "providers": [
+    {
+      "id": "cloudflare",
+      "label": "Cloudflare",
+      "cidrs": [
+        "103.21.244.0/22",
+        "103.22.200.0/22",
+        "103.31.4.0/22",
+        "104.16.0.0/13",
+        "104.24.0.0/14",
+        "108.162.192.0/18",
+        "131.0.72.0/22",
+        "141.101.64.0/18",
+        "162.158.0.0/15",
+        "172.64.0.0/13",
+        "173.245.48.0/20",
+        "188.114.96.0/20",
+        "190.93.240.0/20",
+        "197.234.240.0/22",
+        "198.41.128.0/17",
+        "2400:cb00::/32",
+        "2405:8100::/32",
+        "2405:b500::/32",
+        "2606:4700::/32",
+        "2803:f800::/32",
+        "2a06:98c0::/29",
+        "2c0f:f248::/32"
+      ],
+      "feedUrl": "https://raw.githubusercontent.com/v2fly/domain-list-community/ed62611d7bee44136a630e233c29e4cd07cf155c/data/cloudflare",
+      "fallbackSeeds": [
+        "cloudflare.com"
+      ]
+    },
+    {
+      "id": "akamai",
+      "label": "Akamai",
+      "cidrs": [
+        "184.24.0.0/13",
+        "2.16.0.0/13",
+        "23.0.0.0/12",
+        "23.192.0.0/11",
+        "23.32.0.0/11",
+        "95.100.0.0/15",
+        "2405:9600::/32",
+        "2600:1400::/24",
+        "2a02:26f0::/32"
+      ],
+      "feedUrl": "https://raw.githubusercontent.com/v2fly/domain-list-community/ed62611d7bee44136a630e233c29e4cd07cf155c/data/akamai",
+      "fallbackSeeds": [
+        "edgekey.net",
+        "akamaiedge.net",
+        "akamaitechnologies.com",
+        "akamaihd.net",
+        "edgesuite.net"
+      ]
+    },
+    {
+      "id": "fastly",
+      "label": "Fastly",
+      "cidrs": [
+        "103.244.50.0/24",
+        "103.245.222.0/23",
+        "103.245.224.0/24",
+        "104.156.80.0/20",
+        "140.248.128.0/17",
+        "140.248.64.0/18",
+        "146.75.0.0/17",
+        "151.101.0.0/16",
+        "157.52.64.0/18",
+        "167.82.0.0/17",
+        "167.82.128.0/20",
+        "167.82.160.0/20",
+        "167.82.224.0/20",
+        "172.111.64.0/18",
+        "185.31.16.0/22",
+        "199.232.0.0/16",
+        "199.27.72.0/21",
+        "23.235.32.0/20",
+        "43.249.72.0/22",
+        "90.98.0.0/17",
+        "90.98.128.0/18",
+        "2a04:4e40::/32",
+        "2a04:4e42::/31",
+        "2a04:4e44::/32"
+      ],
+      "feedUrl": "https://raw.githubusercontent.com/v2fly/domain-list-community/ed62611d7bee44136a630e233c29e4cd07cf155c/data/fastly",
+      "fallbackSeeds": [
+        "fastly.net"
+      ]
+    }
+  ]
+}

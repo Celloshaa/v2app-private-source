@@ -54,17 +54,17 @@ object CoreOutboundBuilder {
      * authority or transport. Decoy222 therefore remains a first-dial hint to the core instead
      * of accidentally becoming the certificate/routing hostname.
      */
+    fun supportsProfileDialMode(profileItem: ProfileItem): Boolean {
+        val network = profileItem.network?.trim()?.lowercase().orEmpty()
+        return profileItem.configType != EConfigType.WIREGUARD &&
+            profileItem.configType != EConfigType.HYSTERIA2 &&
+            network != NetworkType.KCP.type &&
+            network != NetworkType.HYSTERIA.type
+    }
+
     fun applyProfileDialMode(outbound: OutboundBean, profileItem: ProfileItem) {
         val dialMode = profileItem.dialMode?.trim()?.takeIf { it.isNotEmpty() } ?: return
-        val stream = outbound.streamSettings ?: return
-        val network = stream.network?.trim()?.lowercase().orEmpty()
-        if (profileItem.configType == EConfigType.WIREGUARD ||
-            profileItem.configType == EConfigType.HYSTERIA2 ||
-            network == NetworkType.KCP.type ||
-            network == NetworkType.HYSTERIA.type
-        ) {
-            return
-        }
+        if (outbound.streamSettings == null || !supportsProfileDialMode(profileItem)) return
         outbound.ensureSockopt().dialMode = dialMode
     }
 

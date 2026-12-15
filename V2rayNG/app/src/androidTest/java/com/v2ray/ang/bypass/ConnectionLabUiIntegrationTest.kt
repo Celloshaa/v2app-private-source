@@ -65,6 +65,29 @@ class ConnectionLabUiIntegrationTest {
         } finally { Zapret2ProfileManager.deleteCustom(definition.id) }
     }
 
+    @Test fun domainBatchUiAcceptsManualListsAndExplainsProviderAwareScan() {
+        val id = "ci-ui-domain-batch"
+        MmkvManager.encodeServerConfig(id, ProfileItem.create(EConfigType.VLESS).apply {
+            remarks = "CI domain batch"
+            server = "203.0.113.10"
+            serverPort = "443"
+            password = "33333333-3333-3333-3333-333333333333"
+            network = "ws"
+            security = "tls"
+        })
+        ActivityScenario.launch<ConnectionLabActivity>(ConnectionLabActivity.intent(context, id)).use {
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("CI domain batch").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Domains (comma / newline separated)")
+                .performScrollTo()
+                .performTextReplacement("one.example.com,\ntwo.example.com")
+            compose.onNodeWithText("Automatic provider-aware discovery").performScrollTo().assertExists()
+            compose.onNodeWithText("Provider: Not identified", substring = true).performScrollTo().assertExists()
+            compose.onNodeWithText("Scan candidates").performScrollTo().assertIsEnabled()
+        }
+    }
+
     @Test fun invalidInputAndSlipnetMaskingSurviveRecreation() {
         val id = "ci-ui-slipnet"
         MmkvManager.encodeServerConfig(id, ProfileItem.create(EConfigType.SLIPNET).apply {

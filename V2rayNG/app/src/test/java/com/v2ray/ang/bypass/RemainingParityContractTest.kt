@@ -21,9 +21,18 @@ class RemainingParityContractTest {
     }
 
     @Test fun domainTargetsRespectTransportAndRealityAuthority() {
-        assertEquals(listOf(DomainCandidateField.SNI, DomainCandidateField.HOST), DomainCandidateResolver.targets(node()))
-        assertEquals(listOf(DomainCandidateField.HOST), DomainCandidateResolver.targets(node().copy(security = "reality")))
-        assertEquals(listOf(DomainCandidateField.SNI, DomainCandidateField.GRPC_AUTHORITY), DomainCandidateResolver.targets(node().copy(network = "grpc")))
+        assertEquals(
+            listOf(DomainCandidateField.SNI, DomainCandidateField.HOST, DomainCandidateField.DIAL_MODE),
+            DomainCandidateResolver.targets(node()),
+        )
+        assertEquals(
+            listOf(DomainCandidateField.HOST, DomainCandidateField.DIAL_MODE),
+            DomainCandidateResolver.targets(node().copy(security = "reality")),
+        )
+        assertEquals(
+            listOf(DomainCandidateField.SNI, DomainCandidateField.GRPC_AUTHORITY, DomainCandidateField.DIAL_MODE),
+            DomainCandidateResolver.targets(node().copy(network = "grpc")),
+        )
         assertTrue(DomainCandidateResolver.targets(node().copy(configType = EConfigType.SLIPNET)).isEmpty())
         assertTrue(DomainCandidateResolver.targets(node().copy(configType = EConfigType.CUSTOM)).isEmpty())
         assertTrue(DomainCandidateResolver.targets(node().copy(network = "kcp", security = "")).isEmpty())

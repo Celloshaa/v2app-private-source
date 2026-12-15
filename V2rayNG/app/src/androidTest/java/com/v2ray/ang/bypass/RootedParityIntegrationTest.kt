@@ -68,6 +68,40 @@ class RootedParityIntegrationTest {
 
     private fun journal(): String = File(context.filesDir, "v2app-runtime-events.jsonl").takeIf { it.isFile }?.readText().orEmpty()
 
+    @Test fun domainProviderCatalogIsPinnedAndClassifiesLiteralAddresses() {
+        val catalog = DomainProviderRegistry.catalog(context)
+        assertEquals("v2app.domain-provider/v1", catalog.schema)
+        assertEquals("286121b33d0978dbf01bb0c52c06013091c6fa9f", catalog.cidrSource.commit)
+        assertEquals("ed62611d7bee44136a630e233c29e4cd07cf155c", catalog.domainSource.commit)
+        assertEquals("3a06308b4c2bfda62d66b28ccdb6758a738d8457", catalog.fingerprintSource.commit)
+        assertEquals(setOf("cloudflare", "akamai", "fastly"), catalog.providers.map { it.id }.toSet())
+        assertEquals("cloudflare", DomainProviderRegistry.classifyHost(context, "104.16.12.34")?.id)
+        assertEquals("cloudflare", DomainProviderRegistry.classifyHost(context, "2606:4700:4700::1111")?.id)
+
+        val unknown = ProfileItem.create(EConfigType.VLESS).apply {
+            server = "203.0.113.10"
+            serverPort = "443"
+            network = "ws"
+            security = "tls"
+        }
+        val unknownPlan = DomainCandidateResolver.capabilityPlan(context, unknown, DomainCandidateField.SNI)
+        assertEquals(null, unknownPlan.providerId)
+        assertFalse(unknownPlan.automaticDiscovery)
+        val unknownDiscovery = DomainCandidateResolver.discover(
+            context,
+            "ci-non-cdn",
+            unknown,
+            DomainCandidateField.SNI,
+            "manual-one.example.com, manual-two.example.com",
+            includeAutomatic = true,
+        )
+        assertEquals(0, unknownDiscovery.automaticCount)
+        assertEquals(
+            listOf("manual-one.example.com", "manual-two.example.com"),
+            unknownDiscovery.candidates,
+        )
+    }
+
     @Test fun rootedLifecycleRollbackAndCleanup() {
         HttpFixture().use { http ->
             val good = "ci-accepted"

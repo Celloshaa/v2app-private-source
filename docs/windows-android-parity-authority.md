@@ -66,7 +66,7 @@ The old `BypassAutoTestManager.cs` existed in R4/frozen v1, but the audited post
 
 ### 2.2 Domain candidate discovery
 
-Primary files:
+Historical Windows parity evidence:
 
 - `DomainCandidateCatalog/domain-candidates.json`
 - `ServiceLib/Manager/DomainCandidateResolverManager.cs`
@@ -74,7 +74,9 @@ Primary files:
 - `ServiceLib/ViewModels/DomainResolverViewModel.cs`
 - `v2rayN/Views/DomainResolverWindow.xaml(.cs)`
 
-Capabilities include catalog-backed candidate planning/resolution, profile-aware supported hostname fields, result/status tracking, and integration with the currently selected profile. The UI must display the canonical profile display name rather than raw or stale remarks.
+The Windows implementation established the product contract: profile-aware mutable hostname fields, candidate/result tracking, full selected-profile verification, and integration with the current profile. The old bundled catalog itself is **not** a V3 authority because it was a small blind list without provider evidence.
+
+Android V3 intentionally replaces only that blind catalog source with `DomainProviderRegistry` + `domain-provider-catalog.json`: endpoint/provider classification comes from pinned CDN CIDR metadata; automatic candidates come only from the detected provider's pinned open-source feed; comma/newline user input remains first-class; an unknown provider disables automatic expansion instead of scanning arbitrary internet domains. Full-profile verification remains the final acceptance authority. Exact source pins and cache/fallback rules are documented in `docs/domain-provider-sources.md`.
 
 ### 2.3 SlipNet integration
 

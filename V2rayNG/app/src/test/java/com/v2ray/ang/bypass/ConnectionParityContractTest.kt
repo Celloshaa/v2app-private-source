@@ -113,6 +113,118 @@ class ConnectionParityContractTest {
     }
 
     @Test
+    fun domainCapabilityTargetsCoverH2GrpcRealityAndDecoySeparately() {
+        val h2 = ProfileItem.create(EConfigType.VLESS).apply {
+            server = "203.0.113.10"
+            serverPort = "443"
+            network = "http"
+            security = "tls"
+            sni = "origin.example.com"
+            host = "origin.example.com"
+        }
+        val h2Targets = DomainCandidateResolver.targets(h2)
+        assertTrue(DomainCandidateField.SNI in h2Targets)
+        assertTrue(DomainCandidateField.HOST in h2Targets)
+        assertTrue(DomainCandidateField.DIAL_MODE in h2Targets)
+
+        val xhttp = h2.copy(network = "xhttp")
+        assertTrue(DomainCandidateField.SNI in DomainCandidateResolver.targets(xhttp))
+        assertTrue(DomainCandidateField.HOST in DomainCandidateResolver.targets(xhttp))
+
+        val httpUpgrade = h2.copy(network = "httpupgrade")
+        assertTrue(DomainCandidateField.SNI in DomainCandidateResolver.targets(httpUpgrade))
+        assertTrue(DomainCandidateField.HOST in DomainCandidateResolver.targets(httpUpgrade))
+
+        val grpc = h2.copy(network = "grpc")
+        assertTrue(DomainCandidateField.GRPC_AUTHORITY in DomainCandidateResolver.targets(grpc))
+
+        val reality = h2.copy(network = "ws", security = "reality")
+        val realityTargets = DomainCandidateResolver.targets(reality)
+        assertFalse(DomainCandidateField.SNI in realityTargets)
+        assertTrue(DomainCandidateField.HOST in realityTargets)
+        assertTrue(DomainCandidateField.DIAL_MODE in realityTargets)
+    }
+
+    @Test
+    fun decoyCandidateCopyChangesOnlyDialModeAndPreservesRealIdentity() {
+        val source = ProfileItem.create(EConfigType.VLESS).apply {
+            server = "188.114.99.0"
+            serverPort = "443"
+            network = "ws"
+            security = "tls"
+            sni = "real.example.com"
+            host = "real.example.com"
+            authority = "real-grpc.example.com"
+        }
+
+        val copy = DomainCandidateResolver.candidateCopy(
+            source,
+            DomainCandidateField.DIAL_MODE,
+            "chatgpt.com",
+        )
+
+        assertEquals("Decoy222.auto.chatgpt.com", copy.dialMode)
+        assertEquals(source.server, copy.server)
+        assertEquals(source.sni, copy.sni)
+        assertEquals(source.host, copy.host)
+        assertEquals(source.authority, copy.authority)
+        assertEquals(null, source.dialMode)
+    }
+
+    @Test
+    fun dialModeCapabilityMatchesCoreTransportExclusions() {
+        val base = ProfileItem.create(EConfigType.VLESS).apply {
+            network = "ws"
+        }
+        assertTrue(CoreOutboundBuilder.supportsProfileDialMode(base))
+        assertFalse(CoreOutboundBuilder.supportsProfileDialMode(base.copy(network = "kcp")))
+        assertFalse(
+            CoreOutboundBuilder.supportsProfileDialMode(
+                ProfileItem.create(EConfigType.HYSTERIA2),
+            ),
+        )
+        assertFalse(
+            DomainCandidateField.DIAL_MODE in
+                DomainCandidateResolver.targets(ProfileItem.create(EConfigType.HYSTERIA2)),
+        )
+    }
+
+    @Test
+    fun manualDomainListsNormalizeAndDeduplicateWithoutBlindExpansion() {
+        assertEquals(
+            listOf("one.example.com", "two.example.com", "three.example.com"),
+            DomainCandidateResolver.normalizeList(
+                " One.Example.com, two.example.com\ninvalid  1.1.1.1;three.example.com;one.example.com ",
+            ),
+        )
+    }
+
+    @Test
+    fun providerFeedParserKeepsOnlyConcreteDomains() {
+        val parsed = DomainProviderRegistry.parseProviderFeed(
+            """
+            # comment
+            domain:cloudflare.com @cn
+            full:www.cloudflare.com
+            include:cloudflare-cn
+            regexp:^foo\\.example$
+            keyword:cloud
+            cloudflare.com
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("cloudflare.com", "www.cloudflare.com"), parsed)
+    }
+
+    @Test
+    fun providerCidrMatcherSupportsIpv4AndIpv6() {
+        assertTrue(DomainProviderRegistry.ipInCidr("104.16.12.34", "104.16.0.0/13"))
+        assertFalse(DomainProviderRegistry.ipInCidr("8.8.8.8", "104.16.0.0/13"))
+        assertTrue(DomainProviderRegistry.ipInCidr("2606:4700:4700::1111", "2606:4700::/32"))
+        assertFalse(DomainProviderRegistry.ipInCidr("2001:4860:4860::8888", "2606:4700::/32"))
+    }
+
+    @Test
     fun zapretEligibilityMatchesWindowsTlsTcpLikeBoundary() {
         val eligible = ProfileItem.create(EConfigType.VLESS).apply {
             server = "example.com"
