@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Require accepted canonical artifact
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         with:
           script: |
             const {data: run} = await github.rest.actions.getWorkflowRun({...context.repo, run_id: 47693750390});
@@ -40,7 +40,7 @@ jobs:
           path: retained
 
       - name: Publish only the installable APK
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         with:
           script: |
             const fs = require('fs');

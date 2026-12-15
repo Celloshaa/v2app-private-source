@@ -54,7 +54,7 @@ jobs:
 
       - name: Require existing exact-SHA full verification for canonical build
         if: inputs.scope == 'canonical'
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         env:
           PROOF_RUN: ${{ inputs.verification_run_id }}
         with:
@@ -76,7 +76,7 @@ jobs:
 
       - name: Validate reusable full JVM evidence after CI-only correction
         if: (inputs.scope == 'full' || inputs.scope == 'canonical') && inputs.jvm_evidence_run_id != ''
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         env:
           JVM_PROOF: ${{ inputs.jvm_evidence_run_id }}
         with:
@@ -599,7 +599,7 @@ jobs:
 
       - name: Record exact source verification build and native provenance
         if: inputs.scope == 'canonical'
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         env:
           PROOF_RUN: ${{ inputs.verification_run_id }}
           JVM_PROOF: ${{ inputs.jvm_evidence_run_id }}
@@ -649,7 +649,7 @@ jobs:
 
       - name: Retain exact APK through private draft Release if artifact storage is unavailable
         if: inputs.scope == 'canonical' && steps.canonical-artifact.outcome == 'failure'
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         with:
           script: |
             const fs = require('fs');
